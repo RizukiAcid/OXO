@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'ultimate_game_logic.dart';
 import 'game_mode.dart';
+import 'score_storage.dart';
 
 class UltimateGameScreen extends StatefulWidget {
   final GameMode gameMode;
@@ -27,6 +28,9 @@ class _UltimateGameScreenState extends State<UltimateGameScreen>
 
   late String _playerSymbol;
   String get _botSymbol => _playerSymbol == 'X' ? 'O' : 'X';
+  String get _scoreBucket => widget.gameMode == GameMode.ultimateVsBot
+      ? ScoreStorage.ultimateBotBucket
+      : ScoreStorage.ultimateLocalBucket;
   int _humanScore = 0;
   int _botScore = 0;
 
@@ -53,6 +57,16 @@ class _UltimateGameScreenState extends State<UltimateGameScreen>
     super.initState();
     _game = UltimateGameLogic();
     _playerSymbol = widget.playerSymbol;
+
+    final savedScores = ScoreStorage.load(_scoreBucket);
+    if (widget.gameMode == GameMode.ultimateVsBot) {
+      _humanScore = savedScores.left;
+      _botScore = savedScores.right;
+    } else {
+      _game.scoreX = savedScores.left;
+      _game.scoreO = savedScores.right;
+    }
+    _game.scoreDraw = savedScores.draw;
 
     // Winner banner animation
     _winnerBannerController = AnimationController(
@@ -130,10 +144,38 @@ class _UltimateGameScreenState extends State<UltimateGameScreen>
           _botScore++;
         }
       }
+      _persistScores();
       _winnerBannerController.forward(from: 0);
     } else if (!wasGameOver && _game.isDraw) {
+      _persistScores();
       _boardShakeController.forward(from: 0);
     }
+  }
+
+  void _persistScores() {
+    final record = widget.gameMode == GameMode.ultimateVsBot
+        ? ScoreRecord(
+            left: _humanScore,
+            right: _botScore,
+            draw: _game.scoreDraw,
+          )
+        : ScoreRecord(
+            left: _game.scoreX,
+            right: _game.scoreO,
+            draw: _game.scoreDraw,
+          );
+    ScoreStorage.save(_scoreBucket, record);
+  }
+
+  void _resetSavedScores() {
+    setState(() {
+      _humanScore = 0;
+      _botScore = 0;
+      _game.scoreX = 0;
+      _game.scoreO = 0;
+      _game.scoreDraw = 0;
+    });
+    ScoreStorage.reset(_scoreBucket);
   }
 
   void _scheduleBotMove() {
@@ -313,22 +355,47 @@ class _UltimateGameScreenState extends State<UltimateGameScreen>
     final scoreRight = isVsBot ? _botScore : _game.scoreO;
     final colorRight = isVsBot ? _playerColor(_botSymbol) : _accentO;
 
+    final hasScores = (scoreLeft + _game.scoreDraw + scoreRight) > 0;
+
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 24),
-      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 20),
       decoration: BoxDecoration(
         color: _surfaceColor,
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: _lineColor, width: 1),
       ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+      child: Stack(
         children: [
-          _buildScoreItem(labelLeft, scoreLeft, colorLeft),
-          _buildDivider(),
-          _buildScoreItem('DRAW', _game.scoreDraw, Colors.white54),
-          _buildDivider(),
-          _buildScoreItem(labelRight, scoreRight, colorRight),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 20),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: [
+                _buildScoreItem(labelLeft, scoreLeft, colorLeft),
+                _buildDivider(),
+                _buildScoreItem('DRAW', _game.scoreDraw, Colors.white54),
+                _buildDivider(),
+                _buildScoreItem(labelRight, scoreRight, colorRight),
+              ],
+            ),
+          ),
+          if (hasScores)
+            Positioned(
+              top: 4,
+              right: 4,
+              child: IconButton(
+                key: const ValueKey('reset_scores_button'),
+                tooltip: 'Reset scores',
+                onPressed: _resetSavedScores,
+                icon: const Icon(
+                  Icons.delete_sweep_outlined,
+                  size: 16,
+                  color: Colors.white38,
+                ),
+                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                padding: EdgeInsets.zero,
+              ),
+            ),
         ],
       ),
     );

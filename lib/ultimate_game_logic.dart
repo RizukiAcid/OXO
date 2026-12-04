@@ -54,16 +54,15 @@ class UltimateGameLogic {
         winner = globalWinner;
         globalWinningCells = _getWinningCells(globalBoard);
         _updateScore();
-      } else if (globalBoard.every((cell) => cell != null || _isBoardFull(localBoards[globalBoard.indexOf(cell)]))) {
-        // Draw logic needs refinement for ultimate, but a simple check is if all boards are resolved or full
-        if (globalBoard.every((cell) => cell != null || _isBoardFull(localBoards[globalBoard.indexOf(cell)]))) {
-           isDraw = true;
-           scoreDraw++;
-        }
+      } else if (_isGlobalDraw()) {
+        isDraw = true;
+        scoreDraw++;
       }
     } else if (_isBoardFull(localBoards[boardIndex])) {
-      // It's a local draw, so the board is locked. For visual, we might mark it as a tie, but in standard UTTT it just counts as no one's.
-      // We can leave globalBoard[boardIndex] as null but it won't be playable.
+      if (_isGlobalDraw()) {
+        isDraw = true;
+        scoreDraw++;
+      }
     }
 
     // Determine next active board
@@ -75,6 +74,15 @@ class UltimateGameLogic {
       }
       currentPlayer = currentPlayer == 'X' ? 'O' : 'X';
     }
+  }
+
+  bool _isGlobalDraw() {
+    for (int i = 0; i < 9; i++) {
+      if (globalBoard[i] == null && !_isBoardFull(localBoards[i])) {
+        return false;
+      }
+    }
+    return true;
   }
 
   bool _isBoardFull(List<String?> board) {
