@@ -59,7 +59,7 @@ class P2PService {
     return input.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
   }
 
-  String createRoom({String? customCode}) {
+  String createRoom({String? customCode, String variantName = 'classic'}) {
     platform_p2p.setEventCallback(_handlePlatformEvent);
     final code = (customCode != null && customCode.length == 6)
         ? customCode.toUpperCase()
@@ -67,9 +67,14 @@ class P2PService {
     roomCode = code;
     isHost = true;
     errorMessage = null;
+    platform_p2p.setRoomVariant(variantName);
     _updateStatus(P2PConnectionStatus.waitingForPeer);
     platform_p2p.hostRoom(code);
     return code;
+  }
+
+  void setRoomVariant(String variantName) {
+    platform_p2p.setRoomVariant(variantName);
   }
 
   void joinRoom(String code) {

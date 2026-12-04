@@ -15,6 +15,8 @@ void setEventCallback(P2PRawEventHandler callback) {
   _currentCallback = callback;
 }
 
+void setRoomVariant(String variantName) {}
+
 void hostRoom(String code) {
   disconnect();
   _activeRoomCode = code;

@@ -712,6 +712,7 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
     return GestureDetector(
       key: ValueKey('online_variant_${variant.name}'),
       onTap: () {
+        P2PService.instance.setRoomVariant(variant.name);
         setModalState(() {
           _onlineVariant = variant;
         });

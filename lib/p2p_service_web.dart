@@ -5,6 +5,9 @@ typedef P2PRawEventHandler = void Function(String rawEventJson);
 @JS('window.oxoP2P.setCallback')
 external void _jsSetCallback(JSFunction cb);
 
+@JS('window.oxoP2P.setVariant')
+external void _jsSetVariant(JSString variantName);
+
 @JS('window.oxoP2P.hostRoom')
 external void _jsHostRoom(JSString code);
 
@@ -36,6 +39,12 @@ void setEventCallback(P2PRawEventHandler callback) {
   _dartCallback = callback;
   try {
     _jsSetCallback(_onJsEvent.toJS);
+  } catch (_) {}
+}
+
+void setRoomVariant(String variantName) {
+  try {
+    _jsSetVariant(variantName.toJS);
   } catch (_) {}
 }
 
