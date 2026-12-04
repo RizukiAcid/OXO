@@ -1,17 +1,20 @@
-# oxo
+# OXO — Tic Tac Toe
 
-A new Flutter project.
+A Flutter Tic-Tac-Toe app featuring **Classic 3×3**, **3-Piece FIFO**, **3-Piece Relocate**, and **Ultimate 9×9** game modes for **Local Multiplayer** and **VS Bot** (Casual, Balanced, and Unbeatable AI), with persistent browser scoreboards.
 
-## Getting Started
+## Local Development
 
-This project is a starting point for a Flutter application.
+```bash
+flutter pub get
+flutter test
+flutter build web --release
+```
 
-A few resources to get you started if this is your first Flutter project:
+## Deploying to Vercel
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+This repository includes `vercel.json` and `.vercelignore` configured for Flutter Web:
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+1. Push the repository to GitHub/GitLab/Bitbucket and import it into Vercel (or run `vercel --prod` with the Vercel CLI).
+2. During deployment, Vercel runs the configured `buildCommand` to shallow-clone the Flutter `stable` SDK into `/tmp/flutter` and build the release web bundle into `build/web`.
+3. Client-side routes rewrite to `/index.html` to prevent 404 errors on refresh, while bootstrap/manifest files revalidate on each deploy and compiled assets/CanvasKit resources are cached.
+4. Keep **Framework Preset** set to **Other** in Vercel project settings so `vercel.json` controls the build and output directory directly.
