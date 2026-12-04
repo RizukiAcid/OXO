@@ -34,6 +34,195 @@
 
   <title>OXO — Tic Tac Toe</title>
   <link rel="manifest" href="manifest.json">
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
+  <script>
+    window.oxoP2P = (function () {
+      var peer = null;
+      var conn = null;
+      var bc = null;
+      var activeRoom = null;
+      var isHostRole = false;
+      var onEventCb = null;
+
+      function emit(type, payload) {
+        if (typeof onEventCb === 'function') {
+          try {
+            onEventCb(JSON.stringify({ type: type, payload: payload || {} }));
+          } catch (err) {
+            console.error('oxoP2P callback error:', err);
+          }
+        }
+      }
+
+      function setupBroadcastFallback(code) {
+        if (typeof BroadcastChannel === 'undefined') return;
+        try {
+          if (bc) bc.close();
+          bc = new BroadcastChannel('oxo_room_' + code);
+          bc.onmessage = function (ev) {
+            var msg = ev.data;
+            if (!msg || msg.senderIsHost === isHostRole) return;
+            if (msg.kind === 'bc_join' && isHostRole) {
+              bc.postMessage({ kind: 'bc_connected', senderIsHost: true });
+              emit('connected', { roomCode: code, transport: 'broadcast' });
+            } else if (msg.kind === 'bc_connected' && !isHostRole) {
+              emit('connected', { roomCode: code, transport: 'broadcast' });
+            } else if (msg.kind === 'bc_data') {
+              emit('data', { raw: msg.raw });
+            } else if (msg.kind === 'bc_leave') {
+              emit('peer_left', {});
+            }
+          };
+          if (!isHostRole) {
+            bc.postMessage({ kind: 'bc_join', senderIsHost: false });
+          }
+        } catch (_) {}
+      }
+
+      function bindConnection(c, code) {
+        conn = c;
+        c.on('open', function () {
+          emit('connected', { roomCode: code, transport: 'webrtc' });
+        });
+        c.on('data', function (data) {
+          var raw = typeof data === 'string' ? data : JSON.stringify(data);
+          emit('data', { raw: raw });
+        });
+        c.on('close', function () {
+          emit('peer_left', {});
+        });
+        c.on('error', function (err) {
+          emit('error', { message: String(err && err.message ? err.message : err) });
+        });
+      }
+
+      function cleanup() {
+        try {
+          if (bc) {
+            bc.postMessage({ kind: 'bc_leave', senderIsHost: isHostRole });
+            bc.close();
+          }
+        } catch (_) {}
+        bc = null;
+        try {
+          if (conn) conn.close();
+        } catch (_) {}
+        conn = null;
+        try {
+          if (peer) peer.destroy();
+        } catch (_) {}
+        peer = null;
+        activeRoom = null;
+      }
+
+      return {
+        setCallback: function (cb) {
+          onEventCb = cb;
+        },
+        hostRoom: function (code) {
+          cleanup();
+          activeRoom = code;
+          isHostRole = true;
+          setupBroadcastFallback(code);
+          if (typeof Peer === 'undefined') {
+            emit('waiting', { roomCode: code, transport: 'broadcast' });
+            return;
+          }
+          var peerId = 'oxo-pvp-v1-' + code.toLowerCase();
+          peer = new Peer(peerId, {
+            config: {
+              iceServers: [
+                { urls: 'stun:stun.l.google.com:19302' },
+                { urls: 'stun:global.stun.twilio.com:3478' }
+              ]
+            }
+          });
+          peer.on('open', function () {
+            emit('waiting', { roomCode: code, transport: 'webrtc' });
+          });
+          peer.on('connection', function (incoming) {
+            bindConnection(incoming, code);
+          });
+          peer.on('error', function (err) {
+            emit('error', { message: String(err && err.type ? err.type : err) });
+          });
+        },
+        joinRoom: function (code) {
+          cleanup();
+          activeRoom = code;
+          isHostRole = false;
+          setupBroadcastFallback(code);
+          if (typeof Peer === 'undefined') {
+            return;
+          }
+          peer = new Peer({
+            config: {
+              iceServers: [
+                { urls: 'stun:stun.l.google.com:19302' },
+                { urls: 'stun:global.stun.twilio.com:3478' }
+              ]
+            }
+          });
+          peer.on('open', function () {
+            var targetId = 'oxo-pvp-v1-' + code.toLowerCase();
+            var outgoing = peer.connect(targetId, { reliable: true });
+            bindConnection(outgoing, code);
+          });
+          peer.on('error', function (err) {
+            emit('error', { message: String(err && err.type ? err.type : err) });
+          });
+        },
+        send: function (rawJson) {
+          var sentWebRtc = false;
+          if (conn && conn.open) {
+            try {
+              conn.send(rawJson);
+              sentWebRtc = true;
+            } catch (_) {}
+          }
+          if (!sentWebRtc && bc) {
+            try {
+              bc.postMessage({
+                kind: 'bc_data',
+                senderIsHost: isHostRole,
+                raw: rawJson
+              });
+            } catch (_) {}
+          }
+        },
+        disconnect: function () {
+          cleanup();
+        },
+        getInitialRoomFromUrl: function () {
+          try {
+            var params = new URLSearchParams(window.location.search);
+            var code = params.get('room');
+            return code ? code.trim().toUpperCase() : '';
+          } catch (_) {
+            return '';
+          }
+        },
+        buildInviteUrl: function (code) {
+          try {
+            var url = new URL(window.location.href);
+            url.searchParams.set('room', code);
+            return url.toString();
+          } catch (_) {
+            return '?room=' + code;
+          }
+        },
+        clearRoomFromUrl: function () {
+          try {
+            var url = new URL(window.location.href);
+            if (url.searchParams.has('room')) {
+              url.searchParams.delete('room');
+              window.history.replaceState({}, '', url.toString());
+            }
+          } catch (_) {}
+        }
+      };
+    })();
+  </script>
 </head>
 <body style="background-color: #12121F;">
   <script src="flutter_bootstrap.js" async></script>

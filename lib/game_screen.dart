@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'game_logic.dart';
 import 'game_mode.dart';
+import 'p2p_service.dart';
 import 'score_storage.dart';
 
 class GameScreen extends StatefulWidget {
@@ -9,6 +10,8 @@ class GameScreen extends StatefulWidget {
   final BotDifficulty difficulty;
   final String playerSymbol;
   final BoardRule initialRule;
+  final String? roomCode;
+  final bool isOnlineHost;
 
   const GameScreen({
     super.key,
@@ -16,6 +19,8 @@ class GameScreen extends StatefulWidget {
     this.difficulty = BotDifficulty.medium,
     this.playerSymbol = 'X',
     this.initialRule = BoardRule.classic,
+    this.roomCode,
+    this.isOnlineHost = true,
   });
 
   @override
@@ -30,11 +35,24 @@ class _GameScreenState extends State<GameScreen>
 
   late String _playerSymbol;
   String get _botSymbol => _playerSymbol == 'X' ? 'O' : 'X';
-  String get _scoreBucket => widget.gameMode == GameMode.vsBot
-      ? ScoreStorage.classicBotBucket
-      : ScoreStorage.classicLocalBucket;
+  bool get _isOnline => widget.gameMode == GameMode.onlineMultiplayer;
+  bool get _isVsOpponent =>
+      widget.gameMode == GameMode.vsBot || _isOnline;
+  String get _scoreBucket {
+    if (widget.gameMode == GameMode.vsBot) {
+      return ScoreStorage.classicBotBucket;
+    }
+    if (_isOnline) {
+      return ScoreStorage.classicOnlineBucket;
+    }
+    return ScoreStorage.classicLocalBucket;
+  }
+
   int _humanScore = 0;
   int _botScore = 0;
+  bool _peerDisconnected = false;
+  StreamSubscription<P2PMessage>? _p2pMsgSub;
+  StreamSubscription<P2PConnectionStatus>? _p2pStatusSub;
 
   // Animation controllers
   late AnimationController _winnerBannerController;
@@ -64,7 +82,7 @@ class _GameScreenState extends State<GameScreen>
     _playerSymbol = widget.playerSymbol;
 
     final savedScores = ScoreStorage.load(_scoreBucket);
-    if (widget.gameMode == GameMode.vsBot) {
+    if (_isVsOpponent) {
       _humanScore = savedScores.left;
       _botScore = savedScores.right;
     } else {
@@ -135,10 +153,31 @@ class _GameScreenState extends State<GameScreen>
         _scheduleBotMove();
       });
     }
+
+    if (_isOnline) {
+      _p2pMsgSub = P2PService.instance.messages.listen(_handleP2PMessage);
+      _p2pStatusSub = P2PService.instance.statusStream.listen((status) {
+        if (!mounted) return;
+        if (status == P2PConnectionStatus.peerLeft) {
+          setState(() {
+            _peerDisconnected = true;
+          });
+        } else if (status == P2PConnectionStatus.connected) {
+          setState(() {
+            _peerDisconnected = false;
+          });
+        }
+      });
+    }
   }
 
   @override
   void dispose() {
+    _p2pMsgSub?.cancel();
+    _p2pStatusSub?.cancel();
+    if (_isOnline) {
+      P2PService.instance.disconnect();
+    }
     _botTimer?.cancel();
     _pulseController.dispose();
     _winnerBannerController.dispose();
@@ -149,24 +188,77 @@ class _GameScreenState extends State<GameScreen>
     super.dispose();
   }
 
+  void _handleP2PMessage(P2PMessage msg) {
+    if (!mounted) return;
+    switch (msg.type) {
+      case 'cell_tap':
+        final index = (msg.data['index'] as num?)?.toInt();
+        if (index != null) {
+          _applyActionAtCell(index, isRemote: true);
+        }
+        break;
+      case 'state_sync':
+        final stateMap = msg.data['state'] as Map<String, dynamic>?;
+        if (stateMap != null) {
+          final wasGameOver = _game.isGameOver;
+          setState(() {
+            _game.applySyncMap(stateMap);
+          });
+          for (int i = 0; i < 9; i++) {
+            if (_game.board[i] != null) {
+              _cellControllers[i].value = 1.0;
+            } else {
+              _cellControllers[i].reset();
+            }
+          }
+          _updatePulseState();
+          _handlePostMoveOutcome(wasGameOver);
+        }
+        break;
+      case 'rematch':
+        _performReset(isRemote: true);
+        break;
+      case 'switch_rule':
+        final ruleName = msg.data['rule'] as String?;
+        if (ruleName != null) {
+          for (final r in BoardRule.values) {
+            if (r.name == ruleName) {
+              _performModeToggle(r, isRemote: true);
+              break;
+            }
+          }
+        }
+        break;
+    }
+  }
+
   void _onCellTap(int index) {
     if (_isBotThinking) return;
-    if (widget.gameMode == GameMode.vsBot && _game.currentPlayer == _botSymbol) return;
+    if (_isOnline && _peerDisconnected) return;
+    if (_isVsOpponent && _game.currentPlayer != _playerSymbol) return;
 
+    _applyActionAtCell(index, isRemote: false);
+  }
+
+  void _applyActionAtCell(int index, {required bool isRemote}) {
     if (_game.rule == BoardRule.relocate && _game.pieceCount(_game.currentPlayer) >= 3) {
       if (_game.board[index] == _game.currentPlayer) {
         setState(() {
           _game.selectPiece(index);
         });
         _updatePulseState();
+        if (_isOnline && !isRemote) {
+          _sendOnlineMoveOrSync(index);
+        }
         return;
       }
       if (_game.selectedPiece != null && _game.board[index] == null) {
         final from = _game.selectedPiece!;
         final to = index;
         _executeRelocateMove(from, to);
-
-        if (widget.gameMode == GameMode.vsBot &&
+        if (_isOnline && !isRemote) {
+          _sendOnlineMoveOrSync(index);
+        } else if (widget.gameMode == GameMode.vsBot &&
             !_game.isGameOver &&
             _game.currentPlayer == _botSymbol) {
           _scheduleBotMove();
@@ -180,11 +272,24 @@ class _GameScreenState extends State<GameScreen>
 
     _executeMove(index);
 
-    // If game mode is VS Bot and game is not over, trigger Bot response
-    if (widget.gameMode == GameMode.vsBot &&
+    if (_isOnline && !isRemote) {
+      _sendOnlineMoveOrSync(index);
+    } else if (widget.gameMode == GameMode.vsBot &&
         !_game.isGameOver &&
         _game.currentPlayer == _botSymbol) {
       _scheduleBotMove();
+    }
+  }
+
+  void _sendOnlineMoveOrSync(int tappedIndex) {
+    if (widget.isOnlineHost) {
+      P2PService.instance.send('state_sync', <String, dynamic>{
+        'state': _game.toSyncMap(),
+      });
+    } else {
+      P2PService.instance.send('cell_tap', <String, dynamic>{
+        'index': tappedIndex,
+      });
     }
   }
 
@@ -203,20 +308,11 @@ class _GameScreenState extends State<GameScreen>
     }
 
     _updatePulseState();
-
-    if (!wasGameOver && _game.winner != null) {
-      if (widget.gameMode == GameMode.vsBot) {
-        if (_game.winner == _playerSymbol) {
-          _humanScore++;
-        } else {
-          _botScore++;
-        }
-      }
-      _persistScores();
-      _winnerBannerController.forward(from: 0);
-    } else if (!wasGameOver && _game.isDraw) {
-      _persistScores();
-      _boardShakeController.forward(from: 0);
+    _handlePostMoveOutcome(wasGameOver);
+    if (_isOnline && widget.isOnlineHost) {
+      P2PService.instance.send('state_sync', <String, dynamic>{
+        'state': _game.toSyncMap(),
+      });
     }
   }
 
@@ -230,9 +326,17 @@ class _GameScreenState extends State<GameScreen>
     _cellControllers[to].forward(from: 0);
 
     _updatePulseState();
+    _handlePostMoveOutcome(wasGameOver);
+    if (_isOnline && widget.isOnlineHost) {
+      P2PService.instance.send('state_sync', <String, dynamic>{
+        'state': _game.toSyncMap(),
+      });
+    }
+  }
 
+  void _handlePostMoveOutcome(bool wasGameOver) {
     if (!wasGameOver && _game.winner != null) {
-      if (widget.gameMode == GameMode.vsBot) {
+      if (_isVsOpponent) {
         if (_game.winner == _playerSymbol) {
           _humanScore++;
         } else {
@@ -242,13 +346,16 @@ class _GameScreenState extends State<GameScreen>
       _persistScores();
       _winnerBannerController.forward(from: 0);
     } else if (!wasGameOver && _game.isDraw) {
+      if (_isOnline && !widget.isOnlineHost) {
+        _game.scoreDraw++;
+      }
       _persistScores();
       _boardShakeController.forward(from: 0);
     }
   }
 
   void _persistScores() {
-    final record = widget.gameMode == GameMode.vsBot
+    final record = _isVsOpponent
         ? ScoreRecord(
             left: _humanScore,
             right: _botScore,
@@ -328,10 +435,14 @@ class _GameScreenState extends State<GameScreen>
   }
 
   void _resetGame() {
+    _performReset(isRemote: false);
+  }
+
+  void _performReset({required bool isRemote}) {
     _botTimer?.cancel();
     final wasGameOver = _game.isGameOver;
     setState(() {
-      if (widget.gameMode == GameMode.vsBot && wasGameOver) {
+      if ((widget.gameMode == GameMode.vsBot && wasGameOver) || _isOnline) {
         _playerSymbol = _playerSymbol == 'X' ? 'O' : 'X';
       }
       _game.reset();
@@ -344,12 +455,19 @@ class _GameScreenState extends State<GameScreen>
     }
     _updatePulseState();
 
-    if (widget.gameMode == GameMode.vsBot && _game.currentPlayer == _botSymbol) {
+    if (_isOnline && !isRemote) {
+      P2PService.instance.send('rematch', <String, dynamic>{});
+    } else if (widget.gameMode == GameMode.vsBot &&
+        _game.currentPlayer == _botSymbol) {
       _scheduleBotMove();
     }
   }
 
   void _onModeToggle(BoardRule newRule) {
+    _performModeToggle(newRule, isRemote: false);
+  }
+
+  void _performModeToggle(BoardRule newRule, {required bool isRemote}) {
     if (_game.rule == newRule) return;
     _botTimer?.cancel();
     setState(() {
@@ -363,7 +481,12 @@ class _GameScreenState extends State<GameScreen>
     }
     _updatePulseState();
 
-    if (widget.gameMode == GameMode.vsBot && _game.currentPlayer == _botSymbol) {
+    if (_isOnline && !isRemote) {
+      P2PService.instance.send('switch_rule', <String, dynamic>{
+        'rule': newRule.name,
+      });
+    } else if (widget.gameMode == GameMode.vsBot &&
+        _game.currentPlayer == _botSymbol) {
       _scheduleBotMove();
     }
   }
@@ -469,27 +592,35 @@ class _GameScreenState extends State<GameScreen>
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
             decoration: BoxDecoration(
-              color: widget.gameMode == GameMode.vsBot
-                  ? _playerColor(_playerSymbol).withAlpha(25)
-                  : _accentX.withAlpha(25),
+              color: _isOnline
+                  ? const Color(0xFF00E5FF).withAlpha(25)
+                  : widget.gameMode == GameMode.vsBot
+                      ? _playerColor(_playerSymbol).withAlpha(25)
+                      : _accentX.withAlpha(25),
               borderRadius: BorderRadius.circular(14),
               border: Border.all(
-                color: widget.gameMode == GameMode.vsBot
-                    ? _playerColor(_playerSymbol)
-                    : _accentX,
+                color: _isOnline
+                    ? const Color(0xFF00E5FF)
+                    : widget.gameMode == GameMode.vsBot
+                        ? _playerColor(_playerSymbol)
+                        : _accentX,
                 width: 1,
               ),
             ),
             child: Text(
-              widget.gameMode == GameMode.vsBot
-                  ? 'VS BOT (${widget.difficulty.label.toUpperCase()} • $_playerSymbol$ruleTag)'
-                  : 'LOCAL 2P$ruleTag',
+              _isOnline
+                  ? 'ONLINE • ${widget.roomCode ?? "P2P"}$ruleTag'
+                  : widget.gameMode == GameMode.vsBot
+                      ? 'VS BOT (${widget.difficulty.label.toUpperCase()} • $_playerSymbol$ruleTag)'
+                      : 'LOCAL 2P$ruleTag',
               style: TextStyle(
                 fontSize: 11,
                 fontWeight: FontWeight.w700,
-                color: widget.gameMode == GameMode.vsBot
-                    ? _playerColor(_playerSymbol)
-                    : _accentX,
+                color: _isOnline
+                    ? const Color(0xFF00E5FF)
+                    : widget.gameMode == GameMode.vsBot
+                        ? _playerColor(_playerSymbol)
+                        : _accentX,
               ),
             ),
           ),
@@ -601,13 +732,17 @@ class _GameScreenState extends State<GameScreen>
   Widget _buildScoreBoard() {
     final isVsBot = widget.gameMode == GameMode.vsBot;
 
-    final labelLeft = isVsBot ? 'YOU ($_playerSymbol)' : 'PLAYER X';
-    final scoreLeft = isVsBot ? _humanScore : _game.scoreX;
-    final colorLeft = isVsBot ? _playerColor(_playerSymbol) : _accentX;
+    final labelLeft = _isVsOpponent ? 'YOU ($_playerSymbol)' : 'PLAYER X';
+    final scoreLeft = _isVsOpponent ? _humanScore : _game.scoreX;
+    final colorLeft = _isVsOpponent ? _playerColor(_playerSymbol) : _accentX;
 
-    final labelRight = isVsBot ? 'BOT ($_botSymbol)' : 'PLAYER O';
-    final scoreRight = isVsBot ? _botScore : _game.scoreO;
-    final colorRight = isVsBot ? _playerColor(_botSymbol) : _accentO;
+    final labelRight = _isOnline
+        ? 'RIVAL ($_botSymbol)'
+        : isVsBot
+            ? 'BOT ($_botSymbol)'
+            : 'PLAYER O';
+    final scoreRight = _isVsOpponent ? _botScore : _game.scoreO;
+    final colorRight = _isVsOpponent ? _playerColor(_botSymbol) : _accentO;
 
     final hasScores = (scoreLeft + _game.scoreDraw + scoreRight) > 0;
 
@@ -689,9 +824,29 @@ class _GameScreenState extends State<GameScreen>
   }
 
   Widget _buildTurnIndicator() {
+    if (_isOnline && _peerDisconnected) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+        decoration: BoxDecoration(
+          color: _accentO.withAlpha(30),
+          borderRadius: BorderRadius.circular(30),
+          border: Border.all(color: _accentO, width: 1),
+        ),
+        child: const Text(
+          'Opponent disconnected from room',
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+            color: _accentO,
+          ),
+        ),
+      );
+    }
+
     if (_game.isGameOver) return const SizedBox(height: 24);
 
     final isBotTurn = widget.gameMode == GameMode.vsBot && _game.currentPlayer == _botSymbol;
+    final isRemoteOpponentTurn = _isOnline && _game.currentPlayer != _playerSymbol;
     final color = _playerColor(_game.currentPlayer);
     final has3Pieces = _game.rule == BoardRule.fifo && _game.activeQueue.length >= 3;
     final isRelocate = _game.rule == BoardRule.relocate;
@@ -706,8 +861,10 @@ class _GameScreenState extends State<GameScreen>
       } else {
         text = "Bot is thinking...";
       }
+    } else if (isRemoteOpponentTurn) {
+      text = "Opponent's turn (${_game.currentPlayer})...";
     } else if (isRelocate) {
-      final pLabel = widget.gameMode == GameMode.vsBot
+      final pLabel = _isVsOpponent
           ? "Your turn ($_playerSymbol)"
           : "${_game.currentPlayer}'s turn";
       if (pieceCount < 3) {
@@ -717,7 +874,7 @@ class _GameScreenState extends State<GameScreen>
       } else {
         text = "$pLabel • Tap an empty cell to move";
       }
-    } else if (widget.gameMode == GameMode.vsBot) {
+    } else if (_isVsOpponent) {
       text = has3Pieces
           ? "Your turn ($_playerSymbol) • Next move evicts oldest"
           : "Your turn ($_playerSymbol)";
@@ -738,7 +895,7 @@ class _GameScreenState extends State<GameScreen>
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (isBotTurn) ...[
+          if (isBotTurn || isRemoteOpponentTurn) ...[
             SizedBox(
               width: 14,
               height: 14,
@@ -1003,9 +1160,11 @@ class _GameScreenState extends State<GameScreen>
   Widget _buildStatusArea() {
     if (_game.winner != null) {
       final color = _playerColor(_game.winner);
-      final winText = widget.gameMode == GameMode.vsBot
-          ? (_game.winner == _playerSymbol ? '🎉 You Won!' : '🤖 Bot Won!')
-          : '🎉 Player ${_game.winner} wins!';
+      final winText = _isOnline
+          ? (_game.winner == _playerSymbol ? '🎉 You Won!' : '⚔️ Opponent Won!')
+          : widget.gameMode == GameMode.vsBot
+              ? (_game.winner == _playerSymbol ? '🎉 You Won!' : '🤖 Bot Won!')
+              : '🎉 Player ${_game.winner} wins!';
 
       return ScaleTransition(
         scale: _winnerBannerAnimation,

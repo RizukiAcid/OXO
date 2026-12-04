@@ -33,8 +33,10 @@ class ScoreRecord {
 class ScoreStorage {
   static const String classicLocalBucket = 'oxo_scores_classic_local';
   static const String classicBotBucket = 'oxo_scores_classic_bot';
+  static const String classicOnlineBucket = 'oxo_scores_classic_online';
   static const String ultimateLocalBucket = 'oxo_scores_ultimate_local';
   static const String ultimateBotBucket = 'oxo_scores_ultimate_bot';
+  static const String ultimateOnlineBucket = 'oxo_scores_ultimate_online';
 
   static ScoreRecord load(String bucketKey) {
     final raw = platform_storage.readItem(bucketKey);

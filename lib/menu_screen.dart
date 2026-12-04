@@ -1,6 +1,9 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'game_mode.dart';
 import 'game_screen.dart';
+import 'p2p_service.dart';
 import 'ultimate_game_screen.dart';
 
 enum BotGameVariant {
@@ -22,11 +25,13 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
   static const _surfaceColor = Color(0xFF1E1E30);
   static const _accentX = Color(0xFF6C63FF); // Purple
   static const _accentO = Color(0xFFFF6584); // Rose
+  static const _accentOnline = Color(0xFF00E5FF); // Cyan
   static const _lineColor = Color(0xFF2E2E45);
 
   BotDifficulty _selectedDifficulty = BotDifficulty.medium;
   String _playerSymbol = 'X'; // 'X' = Play 1st, 'O' = Play 2nd
   BotGameVariant _botGameVariant = BotGameVariant.classic;
+  BotGameVariant _onlineVariant = BotGameVariant.classic;
 
   late AnimationController _headerController;
   late Animation<double> _headerScale;
@@ -42,6 +47,14 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
     _headerScale = Tween<double>(begin: 0.96, end: 1.04).animate(
       CurvedAnimation(parent: _headerController, curve: Curves.easeInOut),
     );
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final urlRoom = P2PService.instance.getInitialRoomFromUrl();
+      if (urlRoom.length == 6 && mounted) {
+        P2PService.instance.clearRoomFromUrl();
+        _showOnlinePvPDialog(initialJoinCode: urlRoom);
+      }
+    });
   }
 
   @override
@@ -50,23 +63,36 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
     super.dispose();
   }
 
-  void _startGame(GameMode mode, {BoardRule initialRule = BoardRule.classic}) async {
+  void _startGame(
+    GameMode mode, {
+    BoardRule initialRule = BoardRule.classic,
+    String? roomCode,
+    bool isOnlineHost = true,
+    String? onlineSymbol,
+  }) async {
     Widget targetScreen;
-    if (mode == GameMode.ultimateLocalMultiplayer || mode == GameMode.ultimateVsBot) {
+    final symbolToUse = onlineSymbol ?? _playerSymbol;
+    if (mode == GameMode.ultimateLocalMultiplayer ||
+        mode == GameMode.ultimateVsBot ||
+        mode == GameMode.ultimateOnlineMultiplayer) {
       targetScreen = UltimateGameScreen(
         gameMode: mode,
         difficulty: _selectedDifficulty,
-        playerSymbol: _playerSymbol,
+        playerSymbol: symbolToUse,
+        roomCode: roomCode,
+        isOnlineHost: isOnlineHost,
       );
     } else {
       targetScreen = GameScreen(
         gameMode: mode,
         difficulty: _selectedDifficulty,
-        playerSymbol: _playerSymbol,
+        playerSymbol: symbolToUse,
         initialRule: initialRule,
+        roomCode: roomCode,
+        isOnlineHost: isOnlineHost,
       );
     }
-    
+
     final nextSymbol = await Navigator.of(context).push<String>(
       MaterialPageRoute(builder: (context) => targetScreen),
     );
@@ -75,6 +101,644 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
         _playerSymbol = nextSymbol;
       });
     }
+  }
+
+  void _launchOnlineMatch({
+    required BotGameVariant variant,
+    required String roomCode,
+    required bool isHost,
+  }) {
+    final assignedSymbol = isHost ? 'X' : 'O';
+    if (variant == BotGameVariant.ultimate) {
+      _startGame(
+        GameMode.ultimateOnlineMultiplayer,
+        roomCode: roomCode,
+        isOnlineHost: isHost,
+        onlineSymbol: assignedSymbol,
+      );
+    } else {
+      BoardRule rule = BoardRule.classic;
+      if (variant == BotGameVariant.fifo) {
+        rule = BoardRule.fifo;
+      } else if (variant == BotGameVariant.relocate) {
+        rule = BoardRule.relocate;
+      }
+      _startGame(
+        GameMode.onlineMultiplayer,
+        initialRule: rule,
+        roomCode: roomCode,
+        isOnlineHost: isHost,
+        onlineSymbol: assignedSymbol,
+      );
+    }
+  }
+
+  void _showOnlinePvPDialog({String? initialJoinCode}) {
+    bool isCreateTab = initialJoinCode == null;
+    String? activeRoomCode =
+        isCreateTab ? P2PService.instance.createRoom() : null;
+    String? feedbackText;
+    final TextEditingController joinController =
+        TextEditingController(text: initialJoinCode ?? '');
+    StreamSubscription<P2PConnectionStatus>? statusSub;
+    StreamSubscription<P2PMessage>? msgSub;
+    bool hasLaunchedMatch = false;
+
+    void startHosting(void Function(void Function()) setModalState) {
+      final code = P2PService.instance.createRoom();
+      setModalState(() {
+        activeRoomCode = code;
+        feedbackText = null;
+      });
+    }
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (modalContext) {
+        return StatefulBuilder(
+          builder: (context, setModalState) {
+            if (statusSub == null) {
+              statusSub = P2PService.instance.statusStream.listen((status) {
+                if (hasLaunchedMatch) return;
+                if (status == P2PConnectionStatus.connected) {
+                  if (P2PService.instance.isHost && activeRoomCode != null) {
+                    P2PService.instance.send('match_init', <String, dynamic>{
+                      'variant': _onlineVariant.name,
+                      'roomCode': activeRoomCode,
+                    });
+                    hasLaunchedMatch = true;
+                    final code = activeRoomCode!;
+                    if (modalContext.mounted) {
+                      Navigator.of(modalContext).pop();
+                    }
+                    _launchOnlineMatch(
+                      variant: _onlineVariant,
+                      roomCode: code,
+                      isHost: true,
+                    );
+                  } else if (!P2PService.instance.isHost) {
+                    P2PService.instance.send('guest_ready', <String, dynamic>{});
+                    setModalState(() {});
+                  }
+                } else {
+                  setModalState(() {});
+                }
+              });
+
+              msgSub = P2PService.instance.messages.listen((msg) {
+                if (hasLaunchedMatch) return;
+                if (msg.type == 'guest_ready' &&
+                    P2PService.instance.isHost &&
+                    activeRoomCode != null) {
+                  P2PService.instance.send('match_init', <String, dynamic>{
+                    'variant': _onlineVariant.name,
+                    'roomCode': activeRoomCode,
+                  });
+                } else if (msg.type == 'match_init' &&
+                    !P2PService.instance.isHost) {
+                  final vName = msg.data['variant'] as String? ?? 'classic';
+                  BotGameVariant resolved = BotGameVariant.classic;
+                  for (final v in BotGameVariant.values) {
+                    if (v.name == vName) {
+                      resolved = v;
+                      break;
+                    }
+                  }
+                  final code = P2PService.instance.roomCode ??
+                      P2PService.normalizeRoomCode(joinController.text);
+                  hasLaunchedMatch = true;
+                  if (modalContext.mounted) {
+                    Navigator.of(modalContext).pop();
+                  }
+                  _launchOnlineMatch(
+                    variant: resolved,
+                    roomCode: code,
+                    isHost: false,
+                  );
+                }
+              });
+
+              if (initialJoinCode != null && initialJoinCode.length == 6) {
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  P2PService.instance.joinRoom(initialJoinCode);
+                });
+              }
+            }
+
+            final status = P2PService.instance.status;
+            final inviteUrl = activeRoomCode != null
+                ? P2PService.instance.buildInviteUrl(activeRoomCode!)
+                : '';
+
+            return SingleChildScrollView(
+              child: Container(
+                padding: EdgeInsets.only(
+                  left: 28,
+                  right: 28,
+                  top: 28,
+                  bottom: 28 + MediaQuery.of(context).viewInsets.bottom,
+                ),
+                decoration: BoxDecoration(
+                  color: _surfaceColor,
+                  borderRadius:
+                      const BorderRadius.vertical(top: Radius.circular(28)),
+                  border: Border.all(color: _lineColor, width: 1),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: _accentOnline.withAlpha(30),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Icon(
+                            Icons.wifi_tethering_rounded,
+                            color: _accentOnline,
+                            size: 24,
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        const Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Online PvP Room',
+                                style: TextStyle(
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.white,
+                                ),
+                              ),
+                              Text(
+                                'Pair up with a 6-character key or invite link',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: Colors.white54,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 20),
+
+                    // Tab switcher: Create Room vs Join Room
+                    Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        color: _bgColor,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: _lineColor),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: GestureDetector(
+                              key: const ValueKey('tab_create_room'),
+                              onTap: () {
+                                if (!isCreateTab) {
+                                  setModalState(() {
+                                    isCreateTab = true;
+                                    feedbackText = null;
+                                  });
+                                  startHosting(setModalState);
+                                }
+                              },
+                              child: Container(
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 10),
+                                decoration: BoxDecoration(
+                                  color: isCreateTab
+                                      ? _accentOnline.withAlpha(35)
+                                      : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: isCreateTab
+                                        ? _accentOnline
+                                        : Colors.transparent,
+                                  ),
+                                ),
+                                child: Center(
+                                  child: Text(
+                                    'Create Room',
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.bold,
+                                      color: isCreateTab
+                                          ? Colors.white
+                                          : Colors.white54,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: GestureDetector(
+                              key: const ValueKey('tab_join_room'),
+                              onTap: () {
+                                if (isCreateTab) {
+                                  P2PService.instance.disconnect();
+                                  setModalState(() {
+                                    isCreateTab = false;
+                                    activeRoomCode = null;
+                                    feedbackText = null;
+                                  });
+                                }
+                              },
+                              child: Container(
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 10),
+                                decoration: BoxDecoration(
+                                  color: !isCreateTab
+                                      ? _accentOnline.withAlpha(35)
+                                      : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: !isCreateTab
+                                        ? _accentOnline
+                                        : Colors.transparent,
+                                  ),
+                                ),
+                                child: Center(
+                                  child: Text(
+                                    'Join with Key',
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.bold,
+                                      color: !isCreateTab
+                                          ? Colors.white
+                                          : Colors.white54,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+
+                    if (isCreateTab) ...[
+                      const Text(
+                        'GAME MODE',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 1.5,
+                          color: Colors.white38,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          _buildOnlineVariantChip(
+                            label: 'Classic 3×3',
+                            variant: BotGameVariant.classic,
+                            setModalState: setModalState,
+                          ),
+                          _buildOnlineVariantChip(
+                            label: '3-Piece FIFO',
+                            variant: BotGameVariant.fifo,
+                            setModalState: setModalState,
+                          ),
+                          _buildOnlineVariantChip(
+                            label: '3-Piece Relocate',
+                            variant: BotGameVariant.relocate,
+                            setModalState: setModalState,
+                          ),
+                          _buildOnlineVariantChip(
+                            label: 'Ultimate 9×9',
+                            variant: BotGameVariant.ultimate,
+                            setModalState: setModalState,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 20),
+                      const Text(
+                        'PAIR-UP ROOM KEY',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 1.5,
+                          color: Colors.white38,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(
+                          vertical: 18,
+                          horizontal: 20,
+                        ),
+                        decoration: BoxDecoration(
+                          color: _bgColor,
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(
+                            color: _accentOnline.withAlpha(110),
+                            width: 1.5,
+                          ),
+                        ),
+                        child: Column(
+                          children: [
+                            Text(
+                              activeRoomCode ?? '------',
+                              key: const ValueKey('generated_room_code'),
+                              style: const TextStyle(
+                                fontSize: 32,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 6,
+                                color: _accentOnline,
+                              ),
+                            ),
+                            const SizedBox(height: 14),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: OutlinedButton.icon(
+                                    key: const ValueKey('copy_room_code_button'),
+                                    onPressed: activeRoomCode == null
+                                        ? null
+                                        : () {
+                                            Clipboard.setData(
+                                              ClipboardData(
+                                                text: activeRoomCode!,
+                                              ),
+                                            );
+                                            setModalState(() {
+                                              feedbackText =
+                                                  'Copied room key $activeRoomCode';
+                                            });
+                                          },
+                                    icon: const Icon(
+                                      Icons.copy_rounded,
+                                      size: 16,
+                                      color: Colors.white,
+                                    ),
+                                    label: const Text(
+                                      'Copy Key',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.bold,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                    style: OutlinedButton.styleFrom(
+                                      side: const BorderSide(color: _lineColor),
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 12,
+                                      ),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: OutlinedButton.icon(
+                                    key: const ValueKey('copy_invite_link_button'),
+                                    onPressed: activeRoomCode == null
+                                        ? null
+                                        : () {
+                                            Clipboard.setData(
+                                              ClipboardData(text: inviteUrl),
+                                            );
+                                            setModalState(() {
+                                              feedbackText =
+                                                  'Copied shareable invite link';
+                                            });
+                                          },
+                                    icon: const Icon(
+                                      Icons.link_rounded,
+                                      size: 16,
+                                      color: _accentOnline,
+                                    ),
+                                    label: const Text(
+                                      'Invite Link',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.bold,
+                                        color: _accentOnline,
+                                      ),
+                                    ),
+                                    style: OutlinedButton.styleFrom(
+                                      side: BorderSide(
+                                        color: _accentOnline.withAlpha(120),
+                                      ),
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 12,
+                                      ),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (feedbackText != null) ...[
+                        const SizedBox(height: 10),
+                        Center(
+                          child: Text(
+                            feedbackText!,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: _accentOnline,
+                            ),
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 16),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              valueColor:
+                                  AlwaysStoppedAnimation<Color>(_accentOnline),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Flexible(
+                            child: Text(
+                              status == P2PConnectionStatus.error
+                                  ? (P2PService.instance.errorMessage ??
+                                      'Connection error')
+                                  : 'Waiting for opponent to enter key...',
+                              style: const TextStyle(
+                                fontSize: 13,
+                                color: Colors.white70,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ] else ...[
+                      const Text(
+                        'ENTER 6-CHARACTER ROOM KEY',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 1.5,
+                          color: Colors.white38,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        key: const ValueKey('room_code_input'),
+                        controller: joinController,
+                        textCapitalization: TextCapitalization.characters,
+                        maxLength: 6,
+                        style: const TextStyle(
+                          fontSize: 24,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 6,
+                          color: Colors.white,
+                        ),
+                        textAlign: TextAlign.center,
+                        decoration: InputDecoration(
+                          counterText: '',
+                          hintText: 'K7M9P2',
+                          hintStyle: const TextStyle(
+                            color: Colors.white24,
+                            letterSpacing: 6,
+                          ),
+                          filled: true,
+                          fillColor: _bgColor,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(16),
+                            borderSide: const BorderSide(color: _lineColor),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(16),
+                            borderSide: const BorderSide(color: _lineColor),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(16),
+                            borderSide: const BorderSide(
+                              color: _accentOnline,
+                              width: 2,
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (status == P2PConnectionStatus.error &&
+                          P2PService.instance.errorMessage != null) ...[
+                        const SizedBox(height: 10),
+                        Text(
+                          P2PService.instance.errorMessage!,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: _accentO,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 18),
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton(
+                          key: const ValueKey('join_room_button'),
+                          onPressed: status == P2PConnectionStatus.connecting
+                              ? null
+                              : () {
+                                  P2PService.instance
+                                      .joinRoom(joinController.text);
+                                  setModalState(() {});
+                                },
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: _accentOnline,
+                            foregroundColor: _bgColor,
+                            padding: const EdgeInsets.symmetric(vertical: 16),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                          ),
+                          child: Text(
+                            status == P2PConnectionStatus.connecting
+                                ? 'Connecting to Room...'
+                                : 'Connect & Play',
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    ).whenComplete(() {
+      statusSub?.cancel();
+      msgSub?.cancel();
+      if (!hasLaunchedMatch) {
+        P2PService.instance.disconnect();
+      }
+    });
+  }
+
+  Widget _buildOnlineVariantChip({
+    required String label,
+    required BotGameVariant variant,
+    required void Function(void Function()) setModalState,
+  }) {
+    final isSelected = _onlineVariant == variant;
+    return GestureDetector(
+      key: ValueKey('online_variant_${variant.name}'),
+      onTap: () {
+        setModalState(() {
+          _onlineVariant = variant;
+        });
+        setState(() {
+          _onlineVariant = variant;
+        });
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(
+          color: isSelected ? _accentOnline.withAlpha(30) : _bgColor,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: isSelected ? _accentOnline : _lineColor,
+            width: isSelected ? 1.5 : 1,
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
+            color: isSelected ? Colors.white : Colors.white70,
+          ),
+        ),
+      ),
+    );
   }
 
   void _showLocalModeDialog() {
@@ -804,6 +1468,19 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
                       badgeText: '${_selectedDifficulty.label} • $_playerSymbol',
                       badgeColor: _accentO,
                       onTap: _showBotDifficultyDialog,
+                    ),
+
+                    const SizedBox(height: 20),
+
+                    // Option 3: Online PvP (Pair-up Room Key)
+                    _buildModeCard(
+                      title: 'Online PvP',
+                      subtitle: 'Pair up remotely with a 6-character room key or invite link',
+                      icon: Icons.wifi_tethering_rounded,
+                      gradientColors: [_accentOnline, const Color(0xFF00E676)],
+                      badgeText: 'Room Key • P2P',
+                      badgeColor: _accentOnline,
+                      onTap: _showOnlinePvPDialog,
                     ),
                   ],
                 ),

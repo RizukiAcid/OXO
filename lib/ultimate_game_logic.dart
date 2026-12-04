@@ -128,6 +128,48 @@ class UltimateGameLogic {
     activeBoardIndex = null;
   }
 
+  Map<String, dynamic> toSyncMap() {
+    return <String, dynamic>{
+      'localBoards': localBoards.map((b) => List<String?>.from(b)).toList(),
+      'globalBoard': List<String?>.from(globalBoard),
+      'localWinningCells':
+          localWinningCells.map((c) => List<int>.from(c)).toList(),
+      'globalWinningCells': List<int>.from(globalWinningCells),
+      'currentPlayer': currentPlayer,
+      'winner': winner,
+      'isDraw': isDraw,
+      'activeBoardIndex': activeBoardIndex,
+    };
+  }
+
+  void applySyncMap(Map<String, dynamic> map) {
+    final rawLocal = map['localBoards'] as List<dynamic>?;
+    if (rawLocal != null && rawLocal.length == 9) {
+      localBoards = rawLocal
+          .map((row) => (row as List<dynamic>).map((e) => e as String?).toList())
+          .toList();
+    }
+    final rawGlobal = map['globalBoard'] as List<dynamic>?;
+    if (rawGlobal != null && rawGlobal.length == 9) {
+      globalBoard = rawGlobal.map((e) => e as String?).toList();
+    }
+    final rawLocalWin = map['localWinningCells'] as List<dynamic>?;
+    if (rawLocalWin != null && rawLocalWin.length == 9) {
+      localWinningCells = rawLocalWin
+          .map((row) =>
+              (row as List<dynamic>).map((e) => (e as num).toInt()).toList())
+          .toList();
+    }
+    final rawGlobalWin = map['globalWinningCells'] as List<dynamic>?;
+    globalWinningCells = rawGlobalWin != null
+        ? rawGlobalWin.map((e) => (e as num).toInt()).toList()
+        : <int>[];
+    currentPlayer = (map['currentPlayer'] as String?) ?? 'X';
+    winner = map['winner'] as String?;
+    isDraw = (map['isDraw'] as bool?) ?? false;
+    activeBoardIndex = (map['activeBoardIndex'] as num?)?.toInt();
+  }
+
   // BOT LOGIC
 
   int getBotMove(BotDifficulty difficulty, String botSymbol) {
