@@ -14,7 +14,7 @@ class UltimateGameScreen extends StatefulWidget {
 
   const UltimateGameScreen({
     super.key,
-    this.gameMode = GameMode.ultimateLocalMultiplayer,
+    this.gameMode = GameMode.ultimateVsBot,
     this.difficulty = BotDifficulty.medium,
     this.playerSymbol = 'X',
     this.roomCode,
@@ -34,17 +34,9 @@ class _UltimateGameScreenState extends State<UltimateGameScreen>
   late String _playerSymbol;
   String get _botSymbol => _playerSymbol == 'X' ? 'O' : 'X';
   bool get _isOnline => widget.gameMode == GameMode.ultimateOnlineMultiplayer;
-  bool get _isVsOpponent =>
-      widget.gameMode == GameMode.ultimateVsBot || _isOnline;
-  String get _scoreBucket {
-    if (widget.gameMode == GameMode.ultimateVsBot) {
-      return ScoreStorage.ultimateBotBucket;
-    }
-    if (_isOnline) {
-      return ScoreStorage.ultimateOnlineBucket;
-    }
-    return ScoreStorage.ultimateLocalBucket;
-  }
+  String get _scoreBucket => _isOnline
+      ? ScoreStorage.ultimateOnlineBucket
+      : ScoreStorage.ultimateBotBucket;
 
   int _humanScore = 0;
   int _botScore = 0;
@@ -77,13 +69,8 @@ class _UltimateGameScreenState extends State<UltimateGameScreen>
     _playerSymbol = widget.playerSymbol;
 
     final savedScores = ScoreStorage.load(_scoreBucket);
-    if (_isVsOpponent) {
-      _humanScore = savedScores.left;
-      _botScore = savedScores.right;
-    } else {
-      _game.scoreX = savedScores.left;
-      _game.scoreO = savedScores.right;
-    }
+    _humanScore = savedScores.left;
+    _botScore = savedScores.right;
     _game.scoreDraw = savedScores.draw;
 
     // Winner banner animation
@@ -185,7 +172,7 @@ class _UltimateGameScreenState extends State<UltimateGameScreen>
     if (_isBotThinking) return;
     if (_isOnline && _peerDisconnected) return;
     if (!_game.canPlay(boardIndex, cellIndex)) return;
-    if (_isVsOpponent && _game.currentPlayer != _playerSymbol) return;
+    if (_game.currentPlayer != _playerSymbol) return;
 
     _executeMove(boardIndex, cellIndex);
 
@@ -223,12 +210,10 @@ class _UltimateGameScreenState extends State<UltimateGameScreen>
 
   void _handlePostMoveOutcome(bool wasGameOver) {
     if (!wasGameOver && _game.winner != null) {
-      if (_isVsOpponent) {
-        if (_game.winner == _playerSymbol) {
-          _humanScore++;
-        } else {
-          _botScore++;
-        }
+      if (_game.winner == _playerSymbol) {
+        _humanScore++;
+      } else {
+        _botScore++;
       }
       _persistScores();
       _winnerBannerController.forward(from: 0);
@@ -239,17 +224,11 @@ class _UltimateGameScreenState extends State<UltimateGameScreen>
   }
 
   void _persistScores() {
-    final record = _isVsOpponent
-        ? ScoreRecord(
-            left: _humanScore,
-            right: _botScore,
-            draw: _game.scoreDraw,
-          )
-        : ScoreRecord(
-            left: _game.scoreX,
-            right: _game.scoreO,
-            draw: _game.scoreDraw,
-          );
+    final record = ScoreRecord(
+      left: _humanScore,
+      right: _botScore,
+      draw: _game.scoreDraw,
+    );
     ScoreStorage.save(_scoreBucket, record);
   }
 
@@ -411,33 +390,23 @@ class _UltimateGameScreenState extends State<UltimateGameScreen>
             decoration: BoxDecoration(
               color: _isOnline
                   ? const Color(0xFF00E5FF).withAlpha(25)
-                  : widget.gameMode == GameMode.ultimateVsBot
-                      ? _playerColor(_playerSymbol).withAlpha(25)
-                      : _accentX.withAlpha(25),
+                  : _playerColor(_playerSymbol).withAlpha(25),
               borderRadius: BorderRadius.circular(14),
               border: Border.all(
                 color: _isOnline
                     ? const Color(0xFF00E5FF)
-                    : widget.gameMode == GameMode.ultimateVsBot
-                        ? _playerColor(_playerSymbol)
-                        : _accentX,
+                    : _playerColor(_playerSymbol),
                 width: 1,
               ),
             ),
             child: Text(
-              _isOnline
-                  ? 'ONLINE • ${widget.roomCode ?? "P2P"}'
-                  : widget.gameMode == GameMode.ultimateVsBot
-                      ? 'BOT'
-                      : '2P',
+              _isOnline ? 'ONLINE • ${widget.roomCode ?? "P2P"}' : 'BOT',
               style: TextStyle(
                 fontSize: 11,
                 fontWeight: FontWeight.w700,
                 color: _isOnline
                     ? const Color(0xFF00E5FF)
-                    : widget.gameMode == GameMode.ultimateVsBot
-                        ? _playerColor(_playerSymbol)
-                        : _accentX,
+                    : _playerColor(_playerSymbol),
               ),
             ),
           ),
@@ -447,19 +416,13 @@ class _UltimateGameScreenState extends State<UltimateGameScreen>
   }
 
   Widget _buildScoreBoard() {
-    final isVsBot = widget.gameMode == GameMode.ultimateVsBot;
+    final labelLeft = 'YOU ($_playerSymbol)';
+    final scoreLeft = _humanScore;
+    final colorLeft = _playerColor(_playerSymbol);
 
-    final labelLeft = _isVsOpponent ? 'YOU ($_playerSymbol)' : 'PLAYER X';
-    final scoreLeft = _isVsOpponent ? _humanScore : _game.scoreX;
-    final colorLeft = _isVsOpponent ? _playerColor(_playerSymbol) : _accentX;
-
-    final labelRight = _isOnline
-        ? 'RIVAL ($_botSymbol)'
-        : isVsBot
-            ? 'BOT ($_botSymbol)'
-            : 'PLAYER O';
-    final scoreRight = _isVsOpponent ? _botScore : _game.scoreO;
-    final colorRight = _isVsOpponent ? _playerColor(_botSymbol) : _accentO;
+    final labelRight = _isOnline ? 'RIVAL ($_botSymbol)' : 'BOT ($_botSymbol)';
+    final scoreRight = _botScore;
+    final colorRight = _playerColor(_botSymbol);
 
     final hasScores = (scoreLeft + _game.scoreDraw + scoreRight) > 0;
 
@@ -569,9 +532,7 @@ class _UltimateGameScreenState extends State<UltimateGameScreen>
         ? "Bot is thinking..."
         : isRemoteOpponentTurn
             ? "Opponent's turn (${_game.currentPlayer})..."
-            : _isVsOpponent
-                ? "Your turn ($_playerSymbol)"
-                : "${_game.currentPlayer}'s turn";
+            : "Your turn ($_playerSymbol)";
 
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 300),
@@ -758,9 +719,7 @@ class _UltimateGameScreenState extends State<UltimateGameScreen>
       final color = _playerColor(_game.winner);
       final winText = _isOnline
           ? (_game.winner == _playerSymbol ? '🎉 You Won!' : '⚔️ Opponent Won!')
-          : widget.gameMode == GameMode.ultimateVsBot
-              ? (_game.winner == _playerSymbol ? '🎉 You Won!' : '🤖 Bot Won!')
-              : '🎉 Player ${_game.winner} wins!';
+          : (_game.winner == _playerSymbol ? '🎉 You Won!' : '🤖 Bot Won!');
 
       return ScaleTransition(
         scale: _winnerBannerAnimation,

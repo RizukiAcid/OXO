@@ -1,8 +1,6 @@
 enum GameMode {
-  localMultiplayer,
   vsBot,
   onlineMultiplayer,
-  ultimateLocalMultiplayer,
   ultimateVsBot,
   ultimateOnlineMultiplayer,
 }

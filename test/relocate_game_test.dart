@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:oxo/game_logic.dart';
 import 'package:oxo/game_mode.dart';
 import 'package:oxo/game_screen.dart';
+import 'package:oxo/p2p_service.dart';
 
 void main() {
   group('3-Piece Relocate GameLogic Unit Tests', () {
@@ -212,16 +213,25 @@ void main() {
   });
 
   group('3-Piece Relocate GameScreen Widget Tests', () {
+    setUp(() {
+      P2PService.instance.resetForTest();
+    });
+
     testWidgets('Mode toggle switches to 3-Piece Relocate and displays badge', (WidgetTester tester) async {
       tester.view.physicalSize = const Size(1080, 1920);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
 
+      P2PService.instance.createRoom(customCode: 'REL001');
+
       await tester.pumpWidget(
         const MaterialApp(
           home: GameScreen(
-            gameMode: GameMode.localMultiplayer,
+            gameMode: GameMode.onlineMultiplayer,
+            playerSymbol: 'X',
             initialRule: BoardRule.classic,
+            roomCode: 'REL001',
+            isOnlineHost: true,
           ),
         ),
       );
@@ -233,7 +243,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('toggle_3_piece_relocate')));
       await tester.pump(const Duration(milliseconds: 200));
 
-      expect(find.text('LOCAL 2P • RELOCATE'), findsOneWidget);
+      expect(find.text('ONLINE • REL001 • RELOCATE'), findsOneWidget);
     });
 
     testWidgets('Turn indicator and cell interaction for 3-Piece Relocate mode', (WidgetTester tester) async {
@@ -241,34 +251,39 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
 
+      P2PService.instance.createRoom(customCode: 'REL002');
+
       await tester.pumpWidget(
         const MaterialApp(
           home: GameScreen(
-            gameMode: GameMode.localMultiplayer,
+            gameMode: GameMode.onlineMultiplayer,
+            playerSymbol: 'X',
             initialRule: BoardRule.relocate,
+            roomCode: 'REL002',
+            isOnlineHost: true,
           ),
         ),
       );
       await tester.pump(const Duration(milliseconds: 100));
 
       // Initial turn indicator
-      expect(find.text("X's turn • Place marker (1/3)"), findsOneWidget);
+      expect(find.text('Your turn (X) • Place marker (1/3)'), findsOneWidget);
 
       // Turn 1: X at 0
       await tester.tap(find.byKey(const ValueKey('cell_0')));
       await tester.pump(const Duration(milliseconds: 100));
-      expect(find.text("O's turn • Place marker (1/3)"), findsOneWidget);
+      expect(find.text("Opponent's turn (O)..."), findsOneWidget);
 
-      // Turn 2: O at 3
-      await tester.tap(find.byKey(const ValueKey('cell_3')));
+      // Turn 2: O at 3 (remote peer)
+      P2PService.instance.simulateIncomingMessageForTest('cell_tap', <String, dynamic>{'index': 3});
       await tester.pump(const Duration(milliseconds: 100));
 
       // Turn 3: X at 1
       await tester.tap(find.byKey(const ValueKey('cell_1')));
       await tester.pump(const Duration(milliseconds: 100));
 
-      // Turn 4: O at 4
-      await tester.tap(find.byKey(const ValueKey('cell_4')));
+      // Turn 4: O at 4 (remote peer)
+      P2PService.instance.simulateIncomingMessageForTest('cell_tap', <String, dynamic>{'index': 4});
       await tester.pump(const Duration(milliseconds: 100));
 
       // Turn 5: X at 8 (X has placed 3 markers)
@@ -276,18 +291,18 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
 
       // Turn 6: O at 6 (O has placed 3 markers)
-      await tester.tap(find.byKey(const ValueKey('cell_6')));
+      P2PService.instance.simulateIncomingMessageForTest('cell_tap', <String, dynamic>{'index': 6});
       await tester.pump(const Duration(milliseconds: 100));
 
       // Turn 7: X has 3 markers on board. Prompt says: "Tap a marker to relocate"
-      expect(find.text("X's turn • Tap a marker to relocate"), findsOneWidget);
+      expect(find.text('Your turn (X) • Tap a marker to relocate'), findsOneWidget);
 
       // X taps marker at cell 8:
       await tester.tap(find.byKey(const ValueKey('cell_8')));
       await tester.pump(const Duration(milliseconds: 100));
 
       // Prompt updates to: "Tap an empty cell to move"
-      expect(find.text("X's turn • Tap an empty cell to move"), findsOneWidget);
+      expect(find.text('Your turn (X) • Tap an empty cell to move'), findsOneWidget);
       // 'MOVE' badge appears on the selected piece
       expect(find.text('MOVE'), findsOneWidget);
 
@@ -296,7 +311,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
 
       // Marker 8 relocated to 2! Completing row [0, 1, 2] -> X wins!
-      expect(find.text('🎉 Player X wins!'), findsOneWidget);
+      expect(find.text('🎉 You Won!'), findsOneWidget);
     });
   });
 }

@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:oxo/game_logic.dart';
 import 'package:oxo/game_mode.dart';
 import 'package:oxo/game_screen.dart';
+import 'package:oxo/p2p_service.dart';
 
 void main() {
   group('3-Piece FIFO GameLogic Unit Tests', () {
@@ -251,16 +252,25 @@ void main() {
   });
 
   group('3-Piece FIFO GameScreen Widget Tests', () {
+    setUp(() {
+      P2PService.instance.resetForTest();
+    });
+
     testWidgets('Mode toggle switches rule between Classic and 3-Piece FIFO and clears board', (WidgetTester tester) async {
       tester.view.physicalSize = const Size(1080, 1920);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
 
+      P2PService.instance.createRoom(customCode: 'FIFO01');
+
       await tester.pumpWidget(
         const MaterialApp(
           home: GameScreen(
-            gameMode: GameMode.localMultiplayer,
+            gameMode: GameMode.onlineMultiplayer,
+            playerSymbol: 'X',
             initialRule: BoardRule.classic,
+            roomCode: 'FIFO01',
+            isOnlineHost: true,
           ),
         ),
       );
@@ -269,7 +279,7 @@ void main() {
       // Initial state: Classic mode
       expect(find.text('Classic'), findsOneWidget);
       expect(find.text('3-Piece FIFO'), findsOneWidget);
-      expect(find.text('LOCAL 2P'), findsOneWidget);
+      expect(find.text('ONLINE • FIFO01'), findsOneWidget);
 
       // Play cell 0
       await tester.tap(find.byKey(const ValueKey('cell_0')));
@@ -288,13 +298,13 @@ void main() {
         find.descendant(of: find.byKey(const ValueKey('cell_0')), matching: find.text('X')),
         findsNothing,
       );
-      expect(find.text('LOCAL 2P • FIFO'), findsOneWidget);
+      expect(find.text('ONLINE • FIFO01 • FIFO'), findsOneWidget);
 
       // Switch back to Classic
       await tester.tap(find.byKey(const ValueKey('toggle_classic')));
       await tester.pump(const Duration(milliseconds: 200));
 
-      expect(find.text('LOCAL 2P'), findsOneWidget);
+      expect(find.text('ONLINE • FIFO01'), findsOneWidget);
     });
 
     testWidgets('Oldest piece displays eviction warning badge and lower opacity in FIFO mode', (WidgetTester tester) async {
@@ -302,11 +312,16 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
 
+      P2PService.instance.createRoom(customCode: 'FIFO02');
+
       await tester.pumpWidget(
         const MaterialApp(
           home: GameScreen(
-            gameMode: GameMode.localMultiplayer,
+            gameMode: GameMode.onlineMultiplayer,
+            playerSymbol: 'X',
             initialRule: BoardRule.fifo,
+            roomCode: 'FIFO02',
+            isOnlineHost: true,
           ),
         ),
       );
@@ -317,16 +332,16 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('cell_0')));
       await tester.pump(const Duration(milliseconds: 100));
 
-      // O at 3
-      await tester.tap(find.byKey(const ValueKey('cell_3')));
+      // O at 3 (remote peer)
+      P2PService.instance.simulateIncomingMessageForTest('cell_tap', <String, dynamic>{'index': 3});
       await tester.pump(const Duration(milliseconds: 100));
 
       // X at 1
       await tester.tap(find.byKey(const ValueKey('cell_1')));
       await tester.pump(const Duration(milliseconds: 100));
 
-      // O at 4
-      await tester.tap(find.byKey(const ValueKey('cell_4')));
+      // O at 4 (remote peer)
+      P2PService.instance.simulateIncomingMessageForTest('cell_tap', <String, dynamic>{'index': 4});
       await tester.pump(const Duration(milliseconds: 100));
 
       // X at 8 (X now has 3 pieces: 0, 1, 8)
@@ -338,13 +353,13 @@ void main() {
       expect(find.text('3RD'), findsOneWidget);
 
       // O plays cell 7 (O now has 3 pieces: 3, 4, 7)
-      await tester.tap(find.byKey(const ValueKey('cell_7')));
+      P2PService.instance.simulateIncomingMessageForTest('cell_tap', <String, dynamic>{'index': 7});
       await tester.pump(const Duration(milliseconds: 100));
 
       // Now it is X's turn!
       // Cell 0 is X's oldest piece and X is active, so it shows 'NEXT' badge!
       expect(find.text('NEXT'), findsOneWidget);
-      expect(find.text("X's turn • Next move evicts oldest"), findsOneWidget);
+      expect(find.text('Your turn (X) • Next move evicts oldest'), findsOneWidget);
 
       // X plays cell 6 (4th move):
       // Cell 0 must disappear!
