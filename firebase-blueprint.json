@@ -1,0 +1,85 @@
+{
+  "entities": {
+    "PvpRoom": {
+      "title": "PvpRoom",
+      "description": "Real-time Online PvP room state synchronized between Host and Guest using a 6-character pair-up room key.",
+      "type": "object",
+      "properties": {
+        "roomCode": {
+          "type": "string",
+          "description": "6-character uppercase alphanumeric room code matching the document ID.",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[A-Z0-9]{6}$"
+        },
+        "status": {
+          "type": "string",
+          "description": "Lifecycle status of the room.",
+          "enum": ["waiting", "connected", "closed"],
+          "minLength": 6,
+          "maxLength": 12
+        },
+        "variant": {
+          "type": "string",
+          "description": "Selected OXO game variant.",
+          "enum": ["classic", "fifo", "relocate", "ultimate"],
+          "minLength": 4,
+          "maxLength": 12
+        },
+        "hostSessionId": {
+          "type": "string",
+          "description": "Immutable session token of the room creator.",
+          "minLength": 8,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "guestSessionId": {
+          "type": "string",
+          "description": "Session token of the joined opponent (empty string while waiting).",
+          "minLength": 0,
+          "maxLength": 64
+        },
+        "lastSenderId": {
+          "type": "string",
+          "description": "Session token of the peer who wrote the latest event.",
+          "minLength": 8,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "seq": {
+          "type": "number",
+          "description": "Monotonically increasing event sequence number."
+        },
+        "eventPayload": {
+          "type": "string",
+          "description": "Bounded JSON payload containing the latest game move or canonical state snapshot.",
+          "minLength": 2,
+          "maxLength": 4096
+        },
+        "updatedAt": {
+          "type": "number",
+          "description": "Client epoch timestamp in milliseconds."
+        }
+      },
+      "required": [
+        "roomCode",
+        "status",
+        "variant",
+        "hostSessionId",
+        "guestSessionId",
+        "lastSenderId",
+        "seq",
+        "eventPayload",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/pvp_rooms/{roomCode}": {
+      "schema": {
+        "$ref": "#/entities/PvpRoom"
+      },
+      "description": "Real-time Online PvP rooms addressed by 6-character pair-up key."
+    }
+  }
+}

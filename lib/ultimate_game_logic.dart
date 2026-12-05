@@ -54,16 +54,15 @@ class UltimateGameLogic {
         winner = globalWinner;
         globalWinningCells = _getWinningCells(globalBoard);
         _updateScore();
-      } else if (globalBoard.every((cell) => cell != null || _isBoardFull(localBoards[globalBoard.indexOf(cell)]))) {
-        // Draw logic needs refinement for ultimate, but a simple check is if all boards are resolved or full
-        if (globalBoard.every((cell) => cell != null || _isBoardFull(localBoards[globalBoard.indexOf(cell)]))) {
-           isDraw = true;
-           scoreDraw++;
-        }
+      } else if (_isGlobalDraw()) {
+        isDraw = true;
+        scoreDraw++;
       }
     } else if (_isBoardFull(localBoards[boardIndex])) {
-      // It's a local draw, so the board is locked. For visual, we might mark it as a tie, but in standard UTTT it just counts as no one's.
-      // We can leave globalBoard[boardIndex] as null but it won't be playable.
+      if (_isGlobalDraw()) {
+        isDraw = true;
+        scoreDraw++;
+      }
     }
 
     // Determine next active board
@@ -75,6 +74,15 @@ class UltimateGameLogic {
       }
       currentPlayer = currentPlayer == 'X' ? 'O' : 'X';
     }
+  }
+
+  bool _isGlobalDraw() {
+    for (int i = 0; i < 9; i++) {
+      if (globalBoard[i] == null && !_isBoardFull(localBoards[i])) {
+        return false;
+      }
+    }
+    return true;
   }
 
   bool _isBoardFull(List<String?> board) {
@@ -118,6 +126,48 @@ class UltimateGameLogic {
     winner = null;
     isDraw = false;
     activeBoardIndex = null;
+  }
+
+  Map<String, dynamic> toSyncMap() {
+    return <String, dynamic>{
+      'localBoards': localBoards.map((b) => List<String?>.from(b)).toList(),
+      'globalBoard': List<String?>.from(globalBoard),
+      'localWinningCells':
+          localWinningCells.map((c) => List<int>.from(c)).toList(),
+      'globalWinningCells': List<int>.from(globalWinningCells),
+      'currentPlayer': currentPlayer,
+      'winner': winner,
+      'isDraw': isDraw,
+      'activeBoardIndex': activeBoardIndex,
+    };
+  }
+
+  void applySyncMap(Map<String, dynamic> map) {
+    final rawLocal = map['localBoards'] as List<dynamic>?;
+    if (rawLocal != null && rawLocal.length == 9) {
+      localBoards = rawLocal
+          .map((row) => (row as List<dynamic>).map((e) => e as String?).toList())
+          .toList();
+    }
+    final rawGlobal = map['globalBoard'] as List<dynamic>?;
+    if (rawGlobal != null && rawGlobal.length == 9) {
+      globalBoard = rawGlobal.map((e) => e as String?).toList();
+    }
+    final rawLocalWin = map['localWinningCells'] as List<dynamic>?;
+    if (rawLocalWin != null && rawLocalWin.length == 9) {
+      localWinningCells = rawLocalWin
+          .map((row) =>
+              (row as List<dynamic>).map((e) => (e as num).toInt()).toList())
+          .toList();
+    }
+    final rawGlobalWin = map['globalWinningCells'] as List<dynamic>?;
+    globalWinningCells = rawGlobalWin != null
+        ? rawGlobalWin.map((e) => (e as num).toInt()).toList()
+        : <int>[];
+    currentPlayer = (map['currentPlayer'] as String?) ?? 'X';
+    winner = map['winner'] as String?;
+    isDraw = (map['isDraw'] as bool?) ?? false;
+    activeBoardIndex = (map['activeBoardIndex'] as num?)?.toInt();
   }
 
   // BOT LOGIC

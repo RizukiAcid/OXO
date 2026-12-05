@@ -1,0 +1,17 @@
+# Build & Flutter tooling caches
+build/
+.dart_tool/
+.pub-cache/
+.pub/
+.flutter-plugins-dependencies
+coverage/
+
+# Native platform targets not needed for Vercel Web builds
+android/
+windows/
+
+# IDE & OS metadata
+.idea/
+.vscode/
+*.log
+.DS_Store

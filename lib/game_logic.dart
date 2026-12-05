@@ -270,6 +270,62 @@ class GameLogic {
     reset();
   }
 
+  Map<String, dynamic> toSyncMap() {
+    return <String, dynamic>{
+      'rule': rule.name,
+      'board': List<String?>.from(board),
+      'queueX': queueX.toList(),
+      'queueO': queueO.toList(),
+      'currentPlayer': currentPlayer,
+      'winner': winner,
+      'winningCells': List<int>.from(winningCells),
+      'isDraw': isDraw,
+      'lastEvictedIndex': lastEvictedIndex,
+      'selectedPiece': selectedPiece,
+      'lastMovedFromIndex': lastMovedFromIndex,
+      'lastMovedToIndex': lastMovedToIndex,
+    };
+  }
+
+  void applySyncMap(Map<String, dynamic> map) {
+    final ruleName = map['rule'] as String?;
+    if (ruleName != null) {
+      for (final r in BoardRule.values) {
+        if (r.name == ruleName) {
+          rule = r;
+          break;
+        }
+      }
+    }
+    final rawBoard = map['board'] as List<dynamic>?;
+    if (rawBoard != null && rawBoard.length == 9) {
+      board = rawBoard.map((e) => e as String?).toList();
+    }
+    final rawQX = map['queueX'] as List<dynamic>?;
+    if (rawQX != null) {
+      queueX
+        ..clear()
+        ..addAll(rawQX.map((e) => (e as num).toInt()));
+    }
+    final rawQO = map['queueO'] as List<dynamic>?;
+    if (rawQO != null) {
+      queueO
+        ..clear()
+        ..addAll(rawQO.map((e) => (e as num).toInt()));
+    }
+    currentPlayer = (map['currentPlayer'] as String?) ?? 'X';
+    winner = map['winner'] as String?;
+    final rawWinCells = map['winningCells'] as List<dynamic>?;
+    winningCells = rawWinCells != null
+        ? rawWinCells.map((e) => (e as num).toInt()).toList()
+        : <int>[];
+    isDraw = (map['isDraw'] as bool?) ?? false;
+    lastEvictedIndex = (map['lastEvictedIndex'] as num?)?.toInt();
+    selectedPiece = (map['selectedPiece'] as num?)?.toInt();
+    lastMovedFromIndex = (map['lastMovedFromIndex'] as num?)?.toInt();
+    lastMovedToIndex = (map['lastMovedToIndex'] as num?)?.toInt();
+  }
+
   /// Calculates the best move for the Bot based on difficulty, mode, and assigned symbol
   int getBotMove(BotDifficulty difficulty, String botSymbol) {
     List<int> availableMoves = [];

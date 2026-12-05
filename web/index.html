@@ -18,21 +18,525 @@
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="description" content="A new Flutter project.">
+  <meta name="description" content="OXO Tic Tac Toe featuring Classic 3x3, 3-Piece FIFO, 3-Piece Relocate, and Ultimate 9x9 modes with Local 2P and AI Bot opponents.">
+  <meta name="theme-color" content="#12121F">
+  <meta property="og:title" content="OXO — Tic Tac Toe">
+  <meta property="og:description" content="Play Classic 3x3, 3-Piece FIFO, 3-Piece Relocate, and Ultimate 9x9 Tic Tac Toe locally or against an AI bot.">
 
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <meta name="apple-mobile-web-app-title" content="oxo">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="OXO">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
 
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
 
-  <title>oxo</title>
+  <title>OXO — Tic Tac Toe</title>
   <link rel="manifest" href="manifest.json">
+  <script>
+    window.oxoP2P = (function () {
+      var bc = null;
+      var activeRoom = null;
+      var isHostRole = false;
+      var currentVariant = 'classic';
+      var onEventCb = null;
+      var firestoreApi = null;
+      var firestoreUnsub = null;
+      var hasEmittedConnected = false;
+      var lastSeenSeq = 0;
+      var localSeq = 1;
+      var writeChain = Promise.resolve();
+      var sessionId = 'sess_' + Math.random().toString(36).substring(2, 10) + '_' + Date.now().toString(36);
+
+      function emit(type, payload) {
+        if (typeof onEventCb === 'function') {
+          try {
+            onEventCb(JSON.stringify({ type: type, payload: payload || {} }));
+          } catch (err) {
+            console.error('oxoP2P callback error:', err);
+          }
+        }
+      }
+
+      function setupBroadcastFallback(code) {
+        if (typeof BroadcastChannel === 'undefined') return;
+        try {
+          if (bc) bc.close();
+          bc = new BroadcastChannel('oxo_room_' + code);
+          bc.onmessage = function (ev) {
+            var msg = ev.data;
+            if (!msg || msg.senderId === sessionId) return;
+            if (msg.kind === 'bc_join' && isHostRole) {
+              bc.postMessage({
+                kind: 'bc_connected',
+                senderId: sessionId,
+                variant: currentVariant
+              });
+              if (!hasEmittedConnected) {
+                hasEmittedConnected = true;
+                emit('connected', { roomCode: code, transport: 'broadcast' });
+              }
+            } else if (msg.kind === 'bc_connected' && !isHostRole) {
+              if (!hasEmittedConnected) {
+                hasEmittedConnected = true;
+                emit('connected', { roomCode: code, transport: 'broadcast' });
+              }
+              if (msg.variant) {
+                emit('data', {
+                  raw: JSON.stringify({
+                    type: 'match_init',
+                    data: { variant: msg.variant, roomCode: code }
+                  })
+                });
+              }
+            } else if (msg.kind === 'bc_data') {
+              emit('data', { raw: msg.raw });
+            } else if (msg.kind === 'bc_leave') {
+              emit('peer_left', {});
+            }
+          };
+          if (!isHostRole) {
+            bc.postMessage({ kind: 'bc_join', senderId: sessionId });
+          }
+        } catch (_) {}
+      }
+
+      function cleanup() {
+        if (typeof firestoreUnsub === 'function') {
+          try {
+            firestoreUnsub();
+          } catch (_) {}
+          firestoreUnsub = null;
+        }
+        if (firestoreApi && activeRoom) {
+          var closingRoom = activeRoom;
+          var nextSeq = Math.max(localSeq, lastSeenSeq) + 1;
+          firestoreApi.closeRoom(closingRoom, sessionId, nextSeq).catch(function () {});
+        }
+        try {
+          if (bc) {
+            bc.postMessage({ kind: 'bc_leave', senderId: sessionId });
+            bc.close();
+          }
+        } catch (_) {}
+        bc = null;
+        activeRoom = null;
+        hasEmittedConnected = false;
+        lastSeenSeq = 0;
+        localSeq = 1;
+      }
+
+      function attachFirestoreListener(code) {
+        if (!firestoreApi) return;
+        if (typeof firestoreUnsub === 'function') {
+          try {
+            firestoreUnsub();
+          } catch (_) {}
+        }
+        firestoreUnsub = firestoreApi.listenRoom(
+          code,
+          function (data) {
+            if (!data || activeRoom !== code) return;
+            if (typeof data.seq === 'number' && data.seq > localSeq) {
+              localSeq = data.seq;
+            }
+            if (data.status === 'closed' && data.lastSenderId !== sessionId) {
+              emit('peer_left', {});
+              return;
+            }
+            if (data.status === 'connected' && data.guestSessionId) {
+              if (!hasEmittedConnected) {
+                hasEmittedConnected = true;
+                emit('connected', { roomCode: code, transport: 'firestore' });
+              }
+            }
+            if (
+              typeof data.seq === 'number' &&
+              data.seq > lastSeenSeq &&
+              data.lastSenderId !== sessionId &&
+              data.eventPayload &&
+              data.eventPayload !== '{}'
+            ) {
+              lastSeenSeq = data.seq;
+              emit('data', { raw: data.eventPayload });
+            } else if (typeof data.seq === 'number' && data.seq > lastSeenSeq) {
+              lastSeenSeq = data.seq;
+            }
+          },
+          function (err) {
+            console.warn('Firestore room listener warning, keeping fallback active:', err);
+          }
+        );
+      }
+
+      return {
+        _registerFirestore: function (api) {
+          firestoreApi = api;
+          if (activeRoom) {
+            if (isHostRole) {
+              this.hostRoom(activeRoom);
+            } else {
+              this.joinRoom(activeRoom);
+            }
+          }
+        },
+        setCallback: function (cb) {
+          onEventCb = cb;
+        },
+        setVariant: function (variantName) {
+          currentVariant = variantName || 'classic';
+          if (isHostRole && activeRoom && firestoreApi) {
+            var code = activeRoom;
+            writeChain = writeChain.then(function () {
+              localSeq = Math.max(localSeq, lastSeenSeq) + 1;
+              return firestoreApi.updateRoomVariant(code, currentVariant, sessionId, localSeq);
+            }).catch(function () {});
+          }
+        },
+        hostRoom: function (code) {
+          cleanup();
+          activeRoom = code;
+          isHostRole = true;
+          hasEmittedConnected = false;
+          lastSeenSeq = 1;
+          localSeq = 1;
+          setupBroadcastFallback(code);
+          emit('waiting', { roomCode: code, transport: firestoreApi ? 'firestore' : 'broadcast' });
+
+          if (firestoreApi) {
+            writeChain = writeChain.then(function () {
+              return firestoreApi.createRoomWithRetry(code, currentVariant, sessionId);
+            }).then(function () {
+              if (activeRoom === code) {
+                attachFirestoreListener(code);
+              }
+            }).catch(function (err) {
+              console.warn('Firestore hostRoom fallback to broadcast:', err);
+            });
+          }
+        },
+        joinRoom: function (code) {
+          cleanup();
+          activeRoom = code;
+          isHostRole = false;
+          hasEmittedConnected = false;
+          lastSeenSeq = 0;
+          localSeq = 1;
+          setupBroadcastFallback(code);
+
+          if (firestoreApi) {
+            firestoreApi.joinRoomWithRetry(code, sessionId).then(function (roomData) {
+              if (activeRoom !== code) return;
+              lastSeenSeq = roomData.seq || 2;
+              localSeq = lastSeenSeq;
+              attachFirestoreListener(code);
+              if (!hasEmittedConnected) {
+                hasEmittedConnected = true;
+                emit('connected', { roomCode: code, transport: 'firestore' });
+              }
+              emit('data', {
+                raw: JSON.stringify({
+                  type: 'match_init',
+                  data: {
+                    variant: roomData.variant || 'classic',
+                    roomCode: code
+                  }
+                })
+              });
+            }).catch(function (err) {
+              if (!hasEmittedConnected && activeRoom === code) {
+                emit('error', {
+                  message: (err && err.userMessage)
+                    ? err.userMessage
+                    : 'Room ' + code + ' not found or expired. Ask host for the 6-character key.'
+                });
+              }
+            });
+          }
+        },
+        send: function (rawJson) {
+          if (bc) {
+            try {
+              bc.postMessage({
+                kind: 'bc_data',
+                senderId: sessionId,
+                raw: rawJson
+              });
+            } catch (_) {}
+          }
+          if (firestoreApi && activeRoom) {
+            var code = activeRoom;
+            writeChain = writeChain.then(function () {
+              if (activeRoom !== code) return;
+              localSeq = Math.max(localSeq, lastSeenSeq) + 1;
+              lastSeenSeq = localSeq;
+              return firestoreApi.sendEventWithRetry(code, sessionId, localSeq, rawJson);
+            }).catch(function (err) {
+              console.warn('Firestore send retry warning:', err);
+            });
+          }
+        },
+        disconnect: function () {
+          cleanup();
+        },
+        getInitialRoomFromUrl: function () {
+          try {
+            var params = new URLSearchParams(window.location.search);
+            var code = params.get('room');
+            return code ? code.trim().toUpperCase() : '';
+          } catch (_) {
+            return '';
+          }
+        },
+        buildInviteUrl: function (code) {
+          try {
+            var url = new URL(window.location.href);
+            url.searchParams.set('room', code);
+            return url.toString();
+          } catch (_) {
+            return '?room=' + code;
+          }
+        },
+        clearRoomFromUrl: function () {
+          try {
+            var url = new URL(window.location.href);
+            if (url.searchParams.has('room')) {
+              url.searchParams.delete('room');
+              window.history.replaceState({}, '', url.toString());
+            }
+          } catch (_) {}
+        }
+      };
+    })();
+  </script>
+  <script type="module">
+    import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.0.1/firebase-app.js';
+    import {
+      getFirestore,
+      doc,
+      getDoc,
+      getDocFromServer,
+      setDoc,
+      updateDoc,
+      onSnapshot
+    } from 'https://www.gstatic.com/firebasejs/11.0.1/firebase-firestore.js';
+
+    const firebaseConfig = {
+      projectId: "gen-lang-client-0930756759",
+      appId: "1:45674015005:web:93a2a7328c5901b53b99f4",
+      apiKey: "AIzaSyB9lIE4KYr86uHT_75WKeNeE7eg4JQWkk8",
+      authDomain: "gen-lang-client-0930756759.firebaseapp.com",
+      firestoreDatabaseId: "ai-studio-oxo-737e3d75-b76d-4865-a85e-97900dfcc2ef",
+      storageBucket: "gen-lang-client-0930756759.firebasestorage.app",
+      messagingSenderId: "45674015005"
+    };
+
+    const OperationType = {
+      CREATE: 'create',
+      UPDATE: 'update',
+      DELETE: 'delete',
+      LIST: 'list',
+      GET: 'get',
+      WRITE: 'write'
+    };
+
+    function handleFirestoreError(error, operationType, path) {
+      const errInfo = {
+        error: error instanceof Error ? error.message : String(error),
+        authInfo: {
+          userId: null,
+          email: null,
+          emailVerified: null,
+          isAnonymous: true,
+          tenantId: null,
+          providerInfo: []
+        },
+        operationType: operationType,
+        path: path
+      };
+      console.error('Firestore Error: ', JSON.stringify(errInfo));
+      throw new Error(JSON.stringify(errInfo));
+    }
+
+    try {
+      const app = initializeApp(firebaseConfig);
+      const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+
+      async function testConnection() {
+        try {
+          await getDocFromServer(doc(db, 'test', 'connection'));
+        } catch (error) {
+          if (error instanceof Error && error.message.includes('the client is offline')) {
+            console.error('Please check your Firebase configuration.');
+          }
+        }
+      }
+      testConnection();
+
+      function delay(ms) {
+        return new Promise((resolve) => setTimeout(resolve, ms));
+      }
+
+      async function createRoomWithRetry(code, variant, hostSessionId) {
+        const path = 'pvp_rooms/' + code;
+        const payload = {
+          roomCode: code,
+          status: 'waiting',
+          variant: (variant || 'classic').substring(0, 12),
+          hostSessionId: hostSessionId.substring(0, 64),
+          guestSessionId: '',
+          lastSenderId: hostSessionId.substring(0, 64),
+          seq: 1,
+          eventPayload: '{}',
+          updatedAt: Date.now()
+        };
+        for (let attempt = 0; attempt < 3; attempt++) {
+          try {
+            await setDoc(doc(db, 'pvp_rooms', code), payload);
+            return;
+          } catch (error) {
+            if (attempt === 2) {
+              handleFirestoreError(error, OperationType.CREATE, path);
+            }
+            await delay(400 * (attempt + 1));
+          }
+        }
+      }
+
+      async function updateRoomVariant(code, variant, hostSessionId, seq) {
+        const path = 'pvp_rooms/' + code;
+        try {
+          await updateDoc(doc(db, 'pvp_rooms', code), {
+            variant: (variant || 'classic').substring(0, 12),
+            lastSenderId: hostSessionId.substring(0, 64),
+            seq: seq,
+            updatedAt: Date.now()
+          });
+        } catch (error) {
+          handleFirestoreError(error, OperationType.UPDATE, path);
+        }
+      }
+
+      async function joinRoomWithRetry(code, guestSessionId) {
+        const path = 'pvp_rooms/' + code;
+        const roomRef = doc(db, 'pvp_rooms', code);
+        let snap = null;
+        for (let attempt = 0; attempt < 4; attempt++) {
+          try {
+            snap = await getDocFromServer(roomRef);
+          } catch (err) {
+            try {
+              snap = await getDoc(roomRef);
+            } catch (innerErr) {
+              if (attempt === 3) {
+                handleFirestoreError(innerErr, OperationType.GET, path);
+              }
+            }
+          }
+          if (snap && snap.exists()) break;
+          await delay(500 * (attempt + 1));
+        }
+
+        if (!snap || !snap.exists()) {
+          const notFound = new Error('Room ' + code + ' not found');
+          notFound.userMessage = 'Room ' + code + ' not found. Check the 6-character key.';
+          throw notFound;
+        }
+
+        const existing = snap.data();
+        const nextSeq = (typeof existing.seq === 'number' ? existing.seq : 1) + 1;
+        const joinEvent = JSON.stringify({ type: 'guest_ready', data: {} });
+
+        for (let attempt = 0; attempt < 3; attempt++) {
+          try {
+            await updateDoc(roomRef, {
+              status: 'connected',
+              guestSessionId: guestSessionId.substring(0, 64),
+              lastSenderId: guestSessionId.substring(0, 64),
+              seq: nextSeq,
+              eventPayload: joinEvent.substring(0, 4096),
+              updatedAt: Date.now()
+            });
+            return {
+              variant: existing.variant || 'classic',
+              seq: nextSeq
+            };
+          } catch (error) {
+            if (attempt === 2) {
+              handleFirestoreError(error, OperationType.UPDATE, path);
+            }
+            await delay(350 * (attempt + 1));
+          }
+        }
+      }
+
+      async function sendEventWithRetry(code, senderId, seq, rawJson) {
+        const path = 'pvp_rooms/' + code;
+        const boundedPayload = (rawJson || '{}').substring(0, 4096);
+        for (let attempt = 0; attempt < 3; attempt++) {
+          try {
+            await updateDoc(doc(db, 'pvp_rooms', code), {
+              lastSenderId: senderId.substring(0, 64),
+              seq: seq,
+              eventPayload: boundedPayload,
+              updatedAt: Date.now()
+            });
+            return;
+          } catch (error) {
+            if (attempt === 2) {
+              handleFirestoreError(error, OperationType.UPDATE, path);
+            }
+            await delay(300 * (attempt + 1));
+          }
+        }
+      }
+
+      async function closeRoom(code, senderId, seq) {
+        const path = 'pvp_rooms/' + code;
+        try {
+          await updateDoc(doc(db, 'pvp_rooms', code), {
+            status: 'closed',
+            lastSenderId: senderId.substring(0, 64),
+            seq: seq,
+            updatedAt: Date.now()
+          });
+        } catch (_) {}
+      }
+
+      function listenRoom(code, onData, onError) {
+        const path = 'pvp_rooms/' + code;
+        return onSnapshot(
+          doc(db, 'pvp_rooms', code),
+          (snapshot) => {
+            if (snapshot.exists()) {
+              onData(snapshot.data());
+            }
+          },
+          (error) => {
+            try {
+              handleFirestoreError(error, OperationType.GET, path);
+            } catch (wrapped) {
+              if (typeof onError === 'function') onError(wrapped);
+            }
+          }
+        );
+      }
+
+      window.oxoP2P._registerFirestore({
+        createRoomWithRetry,
+        updateRoomVariant,
+        joinRoomWithRetry,
+        sendEventWithRetry,
+        closeRoom,
+        listenRoom
+      });
+    } catch (initErr) {
+      console.warn('Firebase initialization warning:', initErr);
+    }
+  </script>
 </head>
-<body>
+<body style="background-color: #12121F;">
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

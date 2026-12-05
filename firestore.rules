@@ -1,0 +1,101 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidRoomCode(code) {
+      return code is string && code.size() == 6 && code.matches('^[A-Z0-9]{6}$');
+    }
+
+    function isValidSessionId(id) {
+      return id is string && id.size() >= 8 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidPvpRoom(data, roomCode) {
+      return data.keys().hasAll([
+          'roomCode',
+          'status',
+          'variant',
+          'hostSessionId',
+          'guestSessionId',
+          'lastSenderId',
+          'seq',
+          'eventPayload',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'roomCode',
+          'status',
+          'variant',
+          'hostSessionId',
+          'guestSessionId',
+          'lastSenderId',
+          'seq',
+          'eventPayload',
+          'updatedAt'
+        ]) &&
+        data.roomCode is string &&
+        data.roomCode.size() == 6 &&
+        data.roomCode == roomCode &&
+        data.status is string &&
+        data.status.size() >= 6 &&
+        data.status.size() <= 12 &&
+        (data.status == 'waiting' || data.status == 'connected' || data.status == 'closed') &&
+        data.variant is string &&
+        data.variant.size() >= 4 &&
+        data.variant.size() <= 12 &&
+        (data.variant == 'classic' || data.variant == 'fifo' || data.variant == 'relocate' || data.variant == 'ultimate') &&
+        isValidSessionId(data.hostSessionId) &&
+        data.guestSessionId is string &&
+        data.guestSessionId.size() <= 64 &&
+        (data.guestSessionId.size() == 0 || isValidSessionId(data.guestSessionId)) &&
+        isValidSessionId(data.lastSenderId) &&
+        data.seq is int &&
+        data.seq >= 0 &&
+        data.seq <= 1000000 &&
+        data.eventPayload is string &&
+        data.eventPayload.size() >= 2 &&
+        data.eventPayload.size() <= 4096 &&
+        data.updatedAt is int &&
+        data.updatedAt > 0;
+    }
+
+    match /pvp_rooms/{roomCode} {
+      // Only direct lookup by exact 6-character pair-up code is permitted; directory listing is forbidden.
+      allow get: if isValidRoomCode(roomCode);
+      allow list: if false;
+
+      allow create: if isValidRoomCode(roomCode) &&
+        isValidPvpRoom(incoming(), roomCode) &&
+        incoming().lastSenderId == incoming().hostSessionId;
+
+      allow update: if isValidRoomCode(roomCode) &&
+        isValidPvpRoom(incoming(), roomCode) &&
+        incoming().roomCode == existing().roomCode &&
+        incoming().hostSessionId == existing().hostSessionId &&
+        incoming().seq >= existing().seq &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'status',
+          'variant',
+          'guestSessionId',
+          'lastSenderId',
+          'seq',
+          'eventPayload',
+          'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+  }
+}

@@ -1,11 +1,11 @@
 {
-    "name": "oxo",
-    "short_name": "oxo",
+    "name": "OXO — Tic Tac Toe",
+    "short_name": "OXO",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#12121F",
+    "theme_color": "#6C63FF",
+    "description": "OXO Tic Tac Toe with Classic 3x3, 3-Piece FIFO, 3-Piece Relocate, and Ultimate 9x9 modes.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
