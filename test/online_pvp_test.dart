@@ -24,6 +24,46 @@ void main() {
     expect(inviteUrl.contains('room=K7M9P2'), isTrue);
   });
 
+  test('P2PService lists waiting and unused rooms, hides active matches, and deletes unused rooms', () async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    P2PService.instance.seedRoomForTest(
+      roomCode: 'WAIT01',
+      status: 'waiting',
+      variant: 'fifo',
+      updatedAt: now - 10000,
+    );
+    P2PService.instance.seedRoomForTest(
+      roomCode: 'CLOS02',
+      status: 'closed',
+      variant: 'classic',
+      updatedAt: now - 60000,
+    );
+    P2PService.instance.seedRoomForTest(
+      roomCode: 'LIVE03',
+      status: 'connected',
+      variant: 'ultimate',
+      updatedAt: now - 5000,
+      isStale: false,
+    );
+
+    final listed = await P2PService.instance.fetchRooms();
+    expect(listed.map((r) => r.roomCode).toList(), ['WAIT01', 'CLOS02']);
+    expect(listed.first.isJoinable, isTrue);
+    expect(listed.last.isJoinable, isFalse);
+    expect(listed.last.isUnused, isTrue);
+
+    // Active live match cannot be deleted
+    final activeDel = await P2PService.instance.deleteRoom('LIVE03');
+    expect(activeDel.ok, isFalse);
+
+    // Unused closed room can be deleted
+    final closedDel = await P2PService.instance.deleteRoom('CLOS02');
+    expect(closedDel.ok, isTrue);
+
+    final afterDel = await P2PService.instance.fetchRooms();
+    expect(afterDel.map((r) => r.roomCode).toList(), ['WAIT01']);
+  });
+
   test('GameLogic and UltimateGameLogic serialize and restore state snapshots accurately', () {
     final g1 = GameLogic(rule: BoardRule.fifo);
     g1.play(0); // X
@@ -53,7 +93,62 @@ void main() {
     expect(u2.currentPlayer, 'O');
   });
 
-  testWidgets('MenuScreen opens Online PvP lobby, generates 6-char room key, and launches match on peer connect', (WidgetTester tester) async {
+  testWidgets('Online PvP opens Room Browser first without auto-creating, deletes unused rooms, and joins existing room', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final now = DateTime.now().millisecondsSinceEpoch;
+    P2PService.instance.seedRoomForTest(
+      roomCode: 'OPEN22',
+      status: 'waiting',
+      variant: 'relocate',
+      updatedAt: now - 5000,
+    );
+    P2PService.instance.seedRoomForTest(
+      roomCode: 'OLD999',
+      status: 'closed',
+      variant: 'classic',
+      updatedAt: now - 120000,
+    );
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: MenuScreen(),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+
+    await tester.ensureVisible(find.text('Online PvP'));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(find.text('Online PvP'));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 200));
+
+    // Verify Browse Rooms opens first and NO new room was auto-created
+    expect(find.text('Online PvP Room'), findsOneWidget);
+    expect(P2PService.instance.roomCode, isNull);
+    expect(find.byKey(const ValueKey('room_item_OPEN22')), findsOneWidget);
+    expect(find.byKey(const ValueKey('room_item_OLD999')), findsOneWidget);
+
+    // Delete unused room OLD999
+    await tester.tap(find.byKey(const ValueKey('delete_room_OLD999')));
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.byKey(const ValueKey('room_item_OLD999')), findsNothing);
+    expect(find.text('Deleted room OLD999'), findsOneWidget);
+
+    // Choose existing waiting room OPEN22 -> launches Relocate match as Guest (O)
+    await tester.tap(find.byKey(const ValueKey('join_existing_OPEN22')));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(find.byType(GameScreen), findsOneWidget);
+    expect(find.text('ONLINE • OPEN22 • RELOCATE'), findsOneWidget);
+    expect(find.text('YOU (O)'), findsOneWidget);
+    expect(find.text('RIVAL (X)'), findsOneWidget);
+  });
+
+  testWidgets('MenuScreen creates a new room only when Create New Room is clicked and launches match on peer connect', (WidgetTester tester) async {
     tester.view.physicalSize = const Size(1080, 1920);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -65,28 +160,49 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 100));
 
-    expect(find.text('Online PvP'), findsOneWidget);
-
     await tester.ensureVisible(find.text('Online PvP'));
     await tester.pump(const Duration(milliseconds: 100));
     await tester.tap(find.text('Online PvP'));
-    await tester.pump(const Duration(milliseconds: 500));
-    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 200));
 
-    expect(find.text('Online PvP Room'), findsOneWidget);
+    // Empty database state initially; still no room created yet
+    expect(P2PService.instance.roomCode, isNull);
+    expect(find.byKey(const ValueKey('empty_create_room_button')), findsOneWidget);
+
+    // Switch to Create Room view via CTA
+    await tester.tap(find.byKey(const ValueKey('empty_create_room_button')));
+    await tester.pump(const Duration(milliseconds: 200));
+
+    // Still not created until clicking Create New Room
+    expect(P2PService.instance.roomCode, isNull);
+    expect(find.byKey(const ValueKey('generated_room_code')), findsNothing);
+
+    // Select 3-Piece FIFO variant before creating room
+    await tester.tap(find.byKey(const ValueKey('online_variant_fifo')));
+    await tester.pump(const Duration(milliseconds: 150));
+
+    // Click Create New Room
+    await tester.tap(find.byKey(const ValueKey('create_new_room_button')));
+    await tester.pump(const Duration(milliseconds: 250));
+
     expect(find.byKey(const ValueKey('generated_room_code')), findsOneWidget);
-
     final codeTextWidget =
         tester.widget<Text>(find.byKey(const ValueKey('generated_room_code')));
     final generatedCode = codeTextWidget.data!;
     expect(generatedCode.length, 6);
     expect(RegExp(r'^[A-Z0-9]{6}$').hasMatch(generatedCode), isTrue);
 
-    // Select 3-Piece FIFO variant for the online room
-    await tester.ensureVisible(find.byKey(const ValueKey('online_variant_fifo')));
-    await tester.pump(const Duration(milliseconds: 100));
-    await tester.tap(find.byKey(const ValueKey('online_variant_fifo')));
-    await tester.pump(const Duration(milliseconds: 200));
+    // Test deleting the newly created unused room, then creating a fresh one
+    await tester.tap(find.byKey(const ValueKey('delete_hosted_room_button')));
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.byKey(const ValueKey('generated_room_code')), findsNothing);
+    expect(P2PService.instance.roomCode, isNull);
+
+    await tester.tap(find.byKey(const ValueKey('create_new_room_button')));
+    await tester.pump(const Duration(milliseconds: 250));
+    final secondCode =
+        tester.widget<Text>(find.byKey(const ValueKey('generated_room_code'))).data!;
 
     // Simulate remote peer connecting to this room code
     P2PService.instance.simulatePeerConnectedForTest();
@@ -95,7 +211,7 @@ void main() {
 
     // Verify GameScreen launched in Online PvP FIFO mode as Host (X)
     expect(find.byType(GameScreen), findsOneWidget);
-    expect(find.text('ONLINE • $generatedCode • FIFO'), findsOneWidget);
+    expect(find.text('ONLINE • $secondCode • FIFO'), findsOneWidget);
     expect(find.text('YOU (X)'), findsOneWidget);
     expect(find.text('RIVAL (O)'), findsOneWidget);
   });

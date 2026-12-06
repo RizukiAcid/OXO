@@ -24,6 +24,53 @@ class P2PMessage {
   });
 }
 
+class OnlineRoomSummary {
+  final String roomCode;
+  final String status;
+  final String variant;
+  final int updatedAt;
+  final bool isStale;
+
+  const OnlineRoomSummary({
+    required this.roomCode,
+    required this.status,
+    required this.variant,
+    required this.updatedAt,
+    this.isStale = false,
+  });
+
+  bool get isJoinable => status == 'waiting' && !isStale;
+
+  bool get isUnused => status == 'waiting' || status == 'closed' || isStale;
+}
+
+class RoomDeleteResult {
+  final bool ok;
+  final String? message;
+
+  const RoomDeleteResult({
+    required this.ok,
+    this.message,
+  });
+}
+
+int? _requestCounterCell;
+Map<String, Completer<List<OnlineRoomSummary>>>? _pendingListRequestsCell;
+Map<String, Completer<RoomDeleteResult>>? _pendingDeleteRequestsCell;
+
+String _nextRequestId(String prefix) {
+  final next = (_requestCounterCell ?? 0) + 1;
+  _requestCounterCell = next;
+  return '${prefix}_$next';
+}
+
+Map<String, Completer<List<OnlineRoomSummary>>> get _pendingListRequests =>
+    _pendingListRequestsCell ??=
+        <String, Completer<List<OnlineRoomSummary>>>{};
+
+Map<String, Completer<RoomDeleteResult>> get _pendingDeleteRequests =>
+    _pendingDeleteRequestsCell ??= <String, Completer<RoomDeleteResult>>{};
+
 class P2PService {
   P2PService._() {
     platform_p2p.setEventCallback(_handlePlatformEvent);
@@ -57,6 +104,54 @@ class P2PService {
 
   static String normalizeRoomCode(String input) {
     return input.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
+  }
+
+  Future<List<OnlineRoomSummary>> fetchRooms() {
+    platform_p2p.setEventCallback(_handlePlatformEvent);
+    final reqId = _nextRequestId('list');
+    final completer = Completer<List<OnlineRoomSummary>>();
+    _pendingListRequests[reqId] = completer;
+    platform_p2p.fetchRooms(reqId);
+    return completer.future.timeout(
+      const Duration(seconds: 8),
+      onTimeout: () {
+        _pendingListRequests.remove(reqId);
+        return <OnlineRoomSummary>[];
+      },
+    );
+  }
+
+  Future<RoomDeleteResult> deleteRoom(String code) {
+    platform_p2p.setEventCallback(_handlePlatformEvent);
+    final cleaned = normalizeRoomCode(code);
+    if (cleaned.length != 6) {
+      return Future<RoomDeleteResult>.value(
+        const RoomDeleteResult(
+          ok: false,
+          message: 'Invalid room key.',
+        ),
+      );
+    }
+    if (roomCode == cleaned) {
+      roomCode = null;
+      isHost = false;
+      errorMessage = null;
+      _updateStatus(P2PConnectionStatus.disconnected);
+    }
+    final reqId = _nextRequestId('del');
+    final completer = Completer<RoomDeleteResult>();
+    _pendingDeleteRequests[reqId] = completer;
+    platform_p2p.deleteRoom(cleaned, reqId);
+    return completer.future.timeout(
+      const Duration(seconds: 8),
+      onTimeout: () {
+        _pendingDeleteRequests.remove(reqId);
+        return const RoomDeleteResult(
+          ok: false,
+          message: 'Timed out deleting room.',
+        );
+      },
+    );
   }
 
   String createRoom({String? customCode, String variantName = 'classic'}) {
@@ -128,6 +223,41 @@ class P2PService {
           (decoded['payload'] as Map<String, dynamic>?) ?? <String, dynamic>{};
 
       switch (eventType) {
+        case 'rooms_list':
+          final reqId = payload['requestId'] as String? ?? '';
+          final rawRooms = payload['rooms'];
+          final parsed = <OnlineRoomSummary>[];
+          if (rawRooms is List) {
+            for (final item in rawRooms) {
+              if (item is Map) {
+                final code = (item['roomCode'] as String? ?? '').toUpperCase();
+                if (code.length != 6) continue;
+                parsed.add(
+                  OnlineRoomSummary(
+                    roomCode: code,
+                    status: item['status'] as String? ?? 'waiting',
+                    variant: item['variant'] as String? ?? 'classic',
+                    updatedAt: (item['updatedAt'] as num?)?.toInt() ?? 0,
+                    isStale: item['isStale'] == true,
+                  ),
+                );
+              }
+            }
+          }
+          final completer = _pendingListRequests.remove(reqId);
+          if (completer != null && !completer.isCompleted) {
+            completer.complete(parsed);
+          }
+          break;
+        case 'room_deleted':
+          final reqId = payload['requestId'] as String? ?? '';
+          final ok = payload['ok'] == true;
+          final msg = payload['message'] as String?;
+          final completer = _pendingDeleteRequests.remove(reqId);
+          if (completer != null && !completer.isCompleted) {
+            completer.complete(RoomDeleteResult(ok: ok, message: msg));
+          }
+          break;
         case 'waiting':
           _updateStatus(P2PConnectionStatus.waitingForPeer);
           break;
@@ -158,6 +288,22 @@ class P2PService {
   }
 
   // Test helpers
+  void seedRoomForTest({
+    required String roomCode,
+    String status = 'waiting',
+    String variant = 'classic',
+    int? updatedAt,
+    bool isStale = false,
+  }) {
+    platform_p2p.seedRoomForTest(
+      roomCode: roomCode,
+      status: status,
+      variant: variant,
+      updatedAt: updatedAt,
+      isStale: isStale,
+    );
+  }
+
   void simulatePeerConnectedForTest() {
     if (roomCode != null) {
       platform_p2p.simulateIncomingPeerConnectionForTest(roomCode!);
@@ -177,6 +323,8 @@ class P2PService {
   }
 
   void resetForTest() {
+    _pendingListRequests.clear();
+    _pendingDeleteRequests.clear();
     disconnect();
     platform_p2p.resetLoopbackForTest();
   }

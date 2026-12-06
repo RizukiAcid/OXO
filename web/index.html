@@ -102,17 +102,72 @@
         } catch (_) {}
       }
 
-      function cleanup() {
+      var pendingListReqs = [];
+      var localRoomsKey = 'oxo_local_rooms_v1';
+
+      function readLocalFallbackRooms() {
+        try {
+          var raw = window.localStorage.getItem(localRoomsKey);
+          var arr = raw ? JSON.parse(raw) : [];
+          return Array.isArray(arr) ? arr : [];
+        } catch (_) {
+          return [];
+        }
+      }
+
+      function writeLocalFallbackRooms(rooms) {
+        try {
+          window.localStorage.setItem(localRoomsKey, JSON.stringify(rooms.slice(0, 40)));
+        } catch (_) {}
+      }
+
+      function upsertLocalFallbackRoom(roomObj) {
+        var list = readLocalFallbackRooms().filter(function (r) {
+          return r && r.roomCode !== roomObj.roomCode;
+        });
+        list.unshift(roomObj);
+        writeLocalFallbackRooms(list);
+      }
+
+      function removeLocalFallbackRoom(code) {
+        var list = readLocalFallbackRooms().filter(function (r) {
+          return r && r.roomCode !== code;
+        });
+        writeLocalFallbackRooms(list);
+      }
+
+      function isDeletedPayloadStr(payloadStr) {
+        if (!payloadStr || typeof payloadStr !== 'string') return false;
+        if (payloadStr.indexOf('"deleted":true') !== -1) return true;
+        try {
+          var parsed = JSON.parse(payloadStr);
+          return Boolean(parsed && parsed.deleted === true);
+        } catch (_) {
+          return false;
+        }
+      }
+
+      function cleanup(skipCloseWrite) {
         if (typeof firestoreUnsub === 'function') {
           try {
             firestoreUnsub();
           } catch (_) {}
           firestoreUnsub = null;
         }
-        if (firestoreApi && activeRoom) {
+        if (!skipCloseWrite && firestoreApi && activeRoom) {
           var closingRoom = activeRoom;
           var nextSeq = Math.max(localSeq, lastSeenSeq) + 1;
           firestoreApi.closeRoom(closingRoom, sessionId, nextSeq).catch(function () {});
+        }
+        if (!skipCloseWrite && activeRoom) {
+          var existingLocal = readLocalFallbackRooms();
+          for (var i = 0; i < existingLocal.length; i++) {
+            if (existingLocal[i] && existingLocal[i].roomCode === activeRoom) {
+              existingLocal[i].status = 'closed';
+              existingLocal[i].updatedAt = Date.now();
+            }
+          }
+          writeLocalFallbackRooms(existingLocal);
         }
         try {
           if (bc) {
@@ -141,6 +196,11 @@
             if (typeof data.seq === 'number' && data.seq > localSeq) {
               localSeq = data.seq;
             }
+            if (isDeletedPayloadStr(data.eventPayload)) {
+              cleanup(true);
+              emit('error', { message: 'Room ' + code + ' was deleted.' });
+              return;
+            }
             if (data.status === 'closed' && data.lastSenderId !== sessionId) {
               emit('peer_left', {});
               return;
@@ -164,15 +224,46 @@
               lastSeenSeq = data.seq;
             }
           },
+          function () {
+            if (activeRoom === code) {
+              cleanup(true);
+              emit('error', { message: 'Room ' + code + ' was deleted.' });
+            }
+          },
           function (err) {
             console.warn('Firestore room listener warning, keeping fallback active:', err);
           }
         );
       }
 
+      function executeFetchRooms(requestId) {
+        if (firestoreApi) {
+          firestoreApi.listRooms(sessionId).then(function (rooms) {
+            emit('rooms_list', { requestId: requestId, rooms: rooms });
+          }).catch(function () {
+            emit('rooms_list', {
+              requestId: requestId,
+              rooms: readLocalFallbackRooms()
+            });
+          });
+        } else {
+          emit('rooms_list', {
+            requestId: requestId,
+            rooms: readLocalFallbackRooms()
+          });
+        }
+      }
+
       return {
         _registerFirestore: function (api) {
           firestoreApi = api;
+          if (pendingListReqs.length > 0) {
+            var queued = pendingListReqs.slice();
+            pendingListReqs = [];
+            queued.forEach(function (reqId) {
+              executeFetchRooms(reqId);
+            });
+          }
           if (activeRoom) {
             if (isHostRole) {
               this.hostRoom(activeRoom);
@@ -186,6 +277,15 @@
         },
         setVariant: function (variantName) {
           currentVariant = variantName || 'classic';
+          if (isHostRole && activeRoom) {
+            upsertLocalFallbackRoom({
+              roomCode: activeRoom,
+              status: 'waiting',
+              variant: currentVariant,
+              updatedAt: Date.now(),
+              isStale: false
+            });
+          }
           if (isHostRole && activeRoom && firestoreApi) {
             var code = activeRoom;
             writeChain = writeChain.then(function () {
@@ -194,13 +294,65 @@
             }).catch(function () {});
           }
         },
+        fetchRooms: function (requestId) {
+          if (firestoreApi) {
+            executeFetchRooms(requestId);
+          } else {
+            pendingListReqs.push(requestId);
+            setTimeout(function () {
+              var idx = pendingListReqs.indexOf(requestId);
+              if (idx !== -1) {
+                pendingListReqs.splice(idx, 1);
+                executeFetchRooms(requestId);
+              }
+            }, 2200);
+          }
+        },
+        deleteRoom: function (code, requestId) {
+          var normalized = (code || '').trim().toUpperCase();
+          if (activeRoom === normalized) {
+            cleanup(true);
+          }
+          removeLocalFallbackRoom(normalized);
+          if (firestoreApi) {
+            firestoreApi.deleteRoom(normalized, sessionId).then(function () {
+              emit('room_deleted', {
+                requestId: requestId,
+                roomCode: normalized,
+                ok: true
+              });
+            }).catch(function (err) {
+              emit('room_deleted', {
+                requestId: requestId,
+                roomCode: normalized,
+                ok: false,
+                message: (err && err.userMessage)
+                  ? err.userMessage
+                  : 'Could not delete room ' + normalized + '.'
+              });
+            });
+          } else {
+            emit('room_deleted', {
+              requestId: requestId,
+              roomCode: normalized,
+              ok: true
+            });
+          }
+        },
         hostRoom: function (code) {
-          cleanup();
+          cleanup(false);
           activeRoom = code;
           isHostRole = true;
           hasEmittedConnected = false;
           lastSeenSeq = 1;
           localSeq = 1;
+          upsertLocalFallbackRoom({
+            roomCode: code,
+            status: 'waiting',
+            variant: currentVariant,
+            updatedAt: Date.now(),
+            isStale: false
+          });
           setupBroadcastFallback(code);
           emit('waiting', { roomCode: code, transport: firestoreApi ? 'firestore' : 'broadcast' });
 
@@ -217,7 +369,7 @@
           }
         },
         joinRoom: function (code) {
-          cleanup();
+          cleanup(false);
           activeRoom = code;
           isHostRole = false;
           hasEmittedConnected = false;
@@ -278,7 +430,7 @@
           }
         },
         disconnect: function () {
-          cleanup();
+          cleanup(false);
         },
         getInitialRoomFromUrl: function () {
           try {
@@ -315,11 +467,17 @@
     import {
       getFirestore,
       initializeFirestore,
+      collection,
+      query,
+      where,
+      limit,
+      getDocs,
       doc,
       getDoc,
       getDocFromServer,
       setDoc,
       updateDoc,
+      deleteDoc,
       onSnapshot
     } from 'https://www.gstatic.com/firebasejs/11.0.1/firebase-firestore.js';
 
@@ -333,6 +491,11 @@
       messagingSenderId: "45674015005"
     };
 
+    const REGISTRY_DOC_ID = '000IDX';
+    const STALE_ROOM_MS = 15 * 60 * 1000;
+    let canNativeList = null;
+    let canNativeDelete = null;
+
     const OperationType = {
       CREATE: 'create',
       UPDATE: 'update',
@@ -341,6 +504,28 @@
       GET: 'get',
       WRITE: 'write'
     };
+
+    function isPermissionDeniedError(err) {
+      if (!err) return false;
+      const code = String(err.code || '').toLowerCase();
+      const msg = String(err.message || '').toLowerCase();
+      return (
+        code.includes('permission-denied') ||
+        msg.includes('missing or insufficient permissions') ||
+        msg.includes('permission_denied')
+      );
+    }
+
+    function isDeletedPayload(payloadStr) {
+      if (!payloadStr || typeof payloadStr !== 'string') return false;
+      if (payloadStr.includes('"deleted":true')) return true;
+      try {
+        const parsed = JSON.parse(payloadStr);
+        return Boolean(parsed && parsed.deleted === true);
+      } catch (_) {
+        return false;
+      }
+    }
 
     function handleFirestoreError(error, operationType, path) {
       const errInfo = {
@@ -391,6 +576,87 @@
         return new Promise((resolve) => setTimeout(resolve, ms));
       }
 
+      async function fetchDocFresh(docRef) {
+        try {
+          return await getDocFromServer(docRef);
+        } catch (_) {
+          return await getDoc(docRef);
+        }
+      }
+
+      async function readRegistryState() {
+        const regRef = doc(db, 'pvp_rooms', REGISTRY_DOC_ID);
+        const snap = await fetchDocFresh(regRef);
+        if (!snap || !snap.exists()) {
+          return { exists: false, seq: 0, codes: [] };
+        }
+        const data = snap.data() || {};
+        let codes = [];
+        try {
+          const parsed = JSON.parse(data.eventPayload || '{}');
+          if (parsed && Array.isArray(parsed.codes)) {
+            codes = parsed.codes.filter(
+              (c) =>
+                typeof c === 'string' &&
+                c !== REGISTRY_DOC_ID &&
+                /^[A-Z0-9]{6}$/.test(c)
+            );
+          }
+        } catch (_) {}
+        return {
+          exists: true,
+          seq: typeof data.seq === 'number' ? data.seq : 1,
+          codes: codes
+        };
+      }
+
+      async function mutateRegistryCodes(mutatorFn, senderId) {
+        const regRef = doc(db, 'pvp_rooms', REGISTRY_DOC_ID);
+        const boundedSender = (senderId || 'oxo_client_v1').substring(0, 64);
+        for (let attempt = 0; attempt < 3; attempt++) {
+          try {
+            const state = await readRegistryState();
+            const updatedCodes = mutatorFn(state.codes.slice())
+              .filter(
+                (c, idx, arr) =>
+                  typeof c === 'string' &&
+                  c !== REGISTRY_DOC_ID &&
+                  /^[A-Z0-9]{6}$/.test(c) &&
+                  arr.indexOf(c) === idx
+              )
+              .slice(0, 40);
+            const payloadJson = JSON.stringify({ codes: updatedCodes }).substring(0, 4096);
+            if (!state.exists) {
+              await setDoc(regRef, {
+                roomCode: REGISTRY_DOC_ID,
+                status: 'waiting',
+                variant: 'classic',
+                hostSessionId: boundedSender,
+                guestSessionId: '',
+                lastSenderId: boundedSender,
+                seq: 1,
+                eventPayload: payloadJson,
+                updatedAt: Date.now()
+              });
+            } else {
+              await updateDoc(regRef, {
+                lastSenderId: boundedSender,
+                seq: state.seq + 1,
+                eventPayload: payloadJson,
+                updatedAt: Date.now()
+              });
+            }
+            return;
+          } catch (err) {
+            if (attempt === 2) {
+              console.warn('Registry sync warning:', err);
+            } else {
+              await delay(250 * (attempt + 1));
+            }
+          }
+        }
+      }
+
       async function createRoomWithRetry(code, variant, hostSessionId) {
         const path = 'pvp_rooms/' + code;
         const payload = {
@@ -407,6 +673,7 @@
         for (let attempt = 0; attempt < 3; attempt++) {
           try {
             await setDoc(doc(db, 'pvp_rooms', code), payload);
+            await mutateRegistryCodes((codes) => [code, ...codes], hostSessionId);
             return;
           } catch (error) {
             if (attempt === 2) {
@@ -415,6 +682,160 @@
             await delay(400 * (attempt + 1));
           }
         }
+      }
+
+      async function listRooms(senderSessionId) {
+        const roomMap = new Map();
+        const deadCodes = [];
+
+        if (canNativeList !== false) {
+          try {
+            const q = query(
+              collection(db, 'pvp_rooms'),
+              where('status', 'in', ['waiting', 'closed']),
+              limit(30)
+            );
+            const snap = await getDocs(q);
+            canNativeList = true;
+            snap.forEach((docSnap) => {
+              if (docSnap.id !== REGISTRY_DOC_ID) {
+                roomMap.set(docSnap.id, docSnap.data());
+              }
+            });
+          } catch (err) {
+            if (isPermissionDeniedError(err)) {
+              canNativeList = false;
+            } else {
+              handleFirestoreError(err, OperationType.LIST, 'pvp_rooms');
+            }
+          }
+        }
+
+        try {
+          const reg = await readRegistryState();
+          const codesToFetch = reg.codes.filter((c) => !roomMap.has(c));
+          if (codesToFetch.length > 0) {
+            const snaps = await Promise.all(
+              codesToFetch.map(async (c) => {
+                try {
+                  const s = await fetchDocFresh(doc(db, 'pvp_rooms', c));
+                  return { code: c, snap: s };
+                } catch (_) {
+                  return { code: c, snap: null };
+                }
+              })
+            );
+            for (const item of snaps) {
+              if (item.snap && item.snap.exists()) {
+                roomMap.set(item.code, item.snap.data());
+              } else if (item.snap && !item.snap.exists()) {
+                deadCodes.push(item.code);
+              }
+            }
+          }
+        } catch (_) {}
+
+        const now = Date.now();
+        const results = [];
+        roomMap.forEach((data, code) => {
+          if (!data || code === REGISTRY_DOC_ID) return;
+          if (isDeletedPayload(data.eventPayload)) {
+            deadCodes.push(code);
+            return;
+          }
+          const updatedAt = typeof data.updatedAt === 'number' ? data.updatedAt : now;
+          const ageMs = Math.max(0, now - updatedAt);
+          const isStale = ageMs > STALE_ROOM_MS;
+          const status = data.status || 'waiting';
+
+          // Hide active two-player matches currently in progress
+          if (status === 'connected' && !isStale) {
+            return;
+          }
+
+          results.push({
+            roomCode: data.roomCode || code,
+            status: status,
+            variant: data.variant || 'classic',
+            updatedAt: updatedAt,
+            isStale: isStale
+          });
+        });
+
+        if (deadCodes.length > 0) {
+          mutateRegistryCodes(
+            (codes) => codes.filter((c) => !deadCodes.includes(c)),
+            senderSessionId
+          ).catch(() => {});
+        }
+
+        results.sort((a, b) => {
+          const aJoinable = a.status === 'waiting' && !a.isStale ? 1 : 0;
+          const bJoinable = b.status === 'waiting' && !b.isStale ? 1 : 0;
+          if (aJoinable !== bJoinable) return bJoinable - aJoinable;
+          return b.updatedAt - a.updatedAt;
+        });
+
+        return results;
+      }
+
+      async function deleteRoom(code, senderSessionId) {
+        const path = 'pvp_rooms/' + code;
+        const roomRef = doc(db, 'pvp_rooms', code);
+        let snap = null;
+        try {
+          snap = await fetchDocFresh(roomRef);
+        } catch (err) {
+          handleFirestoreError(err, OperationType.GET, path);
+        }
+
+        if (snap && snap.exists()) {
+          const existing = snap.data() || {};
+          if (!isDeletedPayload(existing.eventPayload)) {
+            const updatedAt = typeof existing.updatedAt === 'number' ? existing.updatedAt : 0;
+            const isStale = Math.max(0, Date.now() - updatedAt) > STALE_ROOM_MS;
+            if (existing.status === 'connected' && !isStale) {
+              const activeErr = new Error('Cannot delete active match');
+              activeErr.userMessage = 'Room ' + code + ' is in an active match and cannot be deleted.';
+              throw activeErr;
+            }
+
+            let deletedNatively = false;
+            if (canNativeDelete !== false) {
+              try {
+                await deleteDoc(roomRef);
+                canNativeDelete = true;
+                deletedNatively = true;
+              } catch (delErr) {
+                if (isPermissionDeniedError(delErr)) {
+                  canNativeDelete = false;
+                } else {
+                  handleFirestoreError(delErr, OperationType.DELETE, path);
+                }
+              }
+            }
+
+            if (!deletedNatively) {
+              const nextSeq = (typeof existing.seq === 'number' ? existing.seq : 1) + 1;
+              try {
+                await updateDoc(roomRef, {
+                  status: 'closed',
+                  lastSenderId: senderSessionId.substring(0, 64),
+                  seq: nextSeq,
+                  eventPayload: JSON.stringify({ type: 'room_deleted', deleted: true }),
+                  updatedAt: Date.now()
+                });
+              } catch (updErr) {
+                handleFirestoreError(updErr, OperationType.UPDATE, path);
+              }
+            }
+          }
+        }
+
+        await mutateRegistryCodes(
+          (codes) => codes.filter((c) => c !== code),
+          senderSessionId
+        );
       }
 
       async function updateRoomVariant(code, variant, hostSessionId, seq) {
@@ -458,6 +879,17 @@
         }
 
         const existing = snap.data();
+        if (isDeletedPayload(existing.eventPayload) || existing.status === 'closed') {
+          const closedErr = new Error('Room ' + code + ' closed');
+          closedErr.userMessage = 'Room ' + code + ' is closed or has been deleted.';
+          throw closedErr;
+        }
+        if (existing.status === 'connected') {
+          const fullErr = new Error('Room ' + code + ' full');
+          fullErr.userMessage = 'Room ' + code + ' already has an active match.';
+          throw fullErr;
+        }
+
         const nextSeq = (typeof existing.seq === 'number' ? existing.seq : 1) + 1;
         const joinEvent = JSON.stringify({ type: 'guest_ready', data: {} });
 
@@ -517,13 +949,15 @@
         } catch (_) {}
       }
 
-      function listenRoom(code, onData, onError) {
+      function listenRoom(code, onData, onDeleted, onError) {
         const path = 'pvp_rooms/' + code;
         return onSnapshot(
           doc(db, 'pvp_rooms', code),
           (snapshot) => {
             if (snapshot.exists()) {
               onData(snapshot.data());
+            } else if (typeof onDeleted === 'function') {
+              onDeleted();
             }
           },
           (error) => {
@@ -538,6 +972,8 @@
 
       window.oxoP2P._registerFirestore({
         createRoomWithRetry,
+        listRooms,
+        deleteRoom,
         updateRoomVariant,
         joinRoomWithRetry,
         sendEventWithRetry,

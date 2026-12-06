@@ -79,7 +79,7 @@
       "schema": {
         "$ref": "#/entities/PvpRoom"
       },
-      "description": "Real-time Online PvP rooms addressed by 6-character pair-up key."
+      "description": "Real-time Online PvP rooms addressed by 6-character pair-up key, supporting filtered room browsing for waiting/closed rooms and deletion of unused rooms."
     }
   }
 }

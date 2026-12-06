@@ -72,9 +72,10 @@ service cloud.firestore {
     }
 
     match /pvp_rooms/{roomCode} {
-      // Only direct lookup by exact 6-character pair-up code is permitted; directory listing is forbidden.
       allow get: if isValidRoomCode(roomCode);
-      allow list: if false;
+
+      // Scoped list query: only waiting or closed (unused) rooms may be listed.
+      allow list: if existing().status == 'waiting' || existing().status == 'closed';
 
       allow create: if isValidRoomCode(roomCode) &&
         isValidPvpRoom(incoming(), roomCode) &&
@@ -95,7 +96,12 @@ service cloud.firestore {
           'updatedAt'
         ]);
 
-      allow delete: if false;
+      // Unused rooms (waiting, closed, or abandoned connected rooms > 15m idle) can be deleted.
+      allow delete: if isValidRoomCode(roomCode) && (
+        existing().status == 'waiting' ||
+        existing().status == 'closed' ||
+        (existing().status == 'connected' && request.time.toMillis() - existing().updatedAt > 900000)
+      );
     }
   }
 }

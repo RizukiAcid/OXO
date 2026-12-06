@@ -8,6 +8,12 @@ external void _jsSetCallback(JSFunction cb);
 @JS('window.oxoP2P.setVariant')
 external void _jsSetVariant(JSString variantName);
 
+@JS('window.oxoP2P.fetchRooms')
+external void _jsFetchRooms(JSString requestId);
+
+@JS('window.oxoP2P.deleteRoom')
+external void _jsDeleteRoom(JSString code, JSString requestId);
+
 @JS('window.oxoP2P.hostRoom')
 external void _jsHostRoom(JSString code);
 
@@ -46,6 +52,26 @@ void setRoomVariant(String variantName) {
   try {
     _jsSetVariant(variantName.toJS);
   } catch (_) {}
+}
+
+void fetchRooms(String requestId) {
+  try {
+    _jsFetchRooms(requestId.toJS);
+  } catch (_) {
+    _dartCallback?.call(
+      '{"type":"rooms_list","payload":{"requestId":"$requestId","rooms":[]}}',
+    );
+  }
+}
+
+void deleteRoom(String code, String requestId) {
+  try {
+    _jsDeleteRoom(code.toJS, requestId.toJS);
+  } catch (_) {
+    _dartCallback?.call(
+      '{"type":"room_deleted","payload":{"requestId":"$requestId","roomCode":"$code","ok":true}}',
+    );
+  }
 }
 
 void hostRoom(String code) {
@@ -95,6 +121,14 @@ void clearRoomFromUrl() {
     _jsClearRoomFromUrl();
   } catch (_) {}
 }
+
+void seedRoomForTest({
+  required String roomCode,
+  String status = 'waiting',
+  String variant = 'classic',
+  int? updatedAt,
+  bool isStale = false,
+}) {}
 
 void simulateIncomingPeerConnectionForTest(String code) {}
 
