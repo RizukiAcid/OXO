@@ -19,7 +19,7 @@
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
   <meta name="description" content="OXO Tic Tac Toe featuring Classic 3x3, 3-Piece FIFO, 3-Piece Relocate, and Ultimate 9x9 modes with Local 2P and AI Bot opponents.">
-  <meta name="theme-color" content="#12121F">
+  <meta name="theme-color" content="#F4F6FB">
   <meta property="og:title" content="OXO — Tic Tac Toe">
   <meta property="og:description" content="Play Classic 3x3, 3-Piece FIFO, 3-Piece Relocate, and Ultimate 9x9 Tic Tac Toe locally or against an AI bot.">
 
@@ -549,7 +549,27 @@
     }
   </script>
 </head>
-<body style="background-color: #12121F;">
+<body style="background-color: #F4F6FB;">
+  <script>
+    window.oxoSyncTheme = function (isDark) {
+      try {
+        var color = isDark ? '#12121F' : '#F4F6FB';
+        if (document.body) {
+          document.body.style.backgroundColor = color;
+        }
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) {
+          meta.setAttribute('content', color);
+        }
+      } catch (_) {}
+    };
+    (function () {
+      try {
+        var savedTheme = window.localStorage.getItem('oxo_theme_mode');
+        window.oxoSyncTheme(savedTheme === 'dark');
+      } catch (_) {}
+    })();
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

@@ -4,6 +4,7 @@ import 'ultimate_game_logic.dart';
 import 'game_mode.dart';
 import 'p2p_service.dart';
 import 'score_storage.dart';
+import 'theme_controller.dart';
 
 class UltimateGameScreen extends StatefulWidget {
   final GameMode gameMode;
@@ -55,12 +56,7 @@ class _UltimateGameScreenState extends State<UltimateGameScreen>
   // Adding 81 animation controllers might be overkill, but we can do a simple fade/scale
   // For simplicity and performance, we'll just use AnimatedContainer and standard Flutter animations.
 
-  static const _bgColor = Color(0xFF12121F);
-  static const _surfaceColor = Color(0xFF1E1E30);
-  static const _accentX = Color(0xFF6C63FF);   // purple for X
-  static const _accentO = Color(0xFFFF6584);   // rose for O
-  static const _lineColor = Color(0xFF2E2E45);
-  static const _activeBoardColor = Color(0xFF4CAF50); // Green for active board
+  OxoThemePalette get _p => OxoThemeController.instance.palette;
 
   @override
   void initState() {
@@ -301,9 +297,9 @@ class _UltimateGameScreenState extends State<UltimateGameScreen>
   }
 
   Color _playerColor(String? player) {
-    if (player == 'X') return _accentX;
-    if (player == 'O') return _accentO;
-    return Colors.white;
+    if (player == 'X') return _p.accentX;
+    if (player == 'O') return _p.accentO;
+    return _p.textPrimary;
   }
 
   @override
@@ -320,38 +316,44 @@ class _UltimateGameScreenState extends State<UltimateGameScreen>
         if (didPop) return;
         Navigator.pop(context, widget.gameMode == GameMode.ultimateVsBot ? nextSymbol : null);
       },
-      child: Scaffold(
-        backgroundColor: _bgColor,
-        body: SafeArea(
-          child: Column(
-            children: [
-              const SizedBox(height: 12),
-              _buildTopAppBar(nextSymbol),
-              const SizedBox(height: 12),
-              _buildScoreBoard(),
-              const SizedBox(height: 12),
-              _buildTurnIndicator(),
-              const SizedBox(height: 12),
-              Expanded(
-                child: Center(
-                  child: SlideTransition(
-                    position: _boardShakeAnimation,
-                    child: _buildUltimateBoard(boardSize),
+      child: ListenableBuilder(
+        listenable: OxoThemeController.instance,
+        builder: (context, _) {
+          return Scaffold(
+            backgroundColor: _p.bgColor,
+            body: SafeArea(
+              child: Column(
+                children: [
+                  const SizedBox(height: 12),
+                  _buildTopAppBar(nextSymbol),
+                  const SizedBox(height: 12),
+                  _buildScoreBoard(),
+                  const SizedBox(height: 12),
+                  _buildTurnIndicator(),
+                  const SizedBox(height: 12),
+                  Expanded(
+                    child: Center(
+                      child: SlideTransition(
+                        position: _boardShakeAnimation,
+                        child: _buildUltimateBoard(boardSize),
+                      ),
+                    ),
                   ),
-                ),
+                  _buildStatusArea(),
+                  const SizedBox(height: 12),
+                  _buildResetButton(),
+                  const SizedBox(height: 12),
+                ],
               ),
-              _buildStatusArea(),
-              const SizedBox(height: 12),
-              _buildResetButton(),
-              const SizedBox(height: 12),
-            ],
-          ),
-        ),
+            ),
+          );
+        },
       ),
     );
   }
 
   Widget _buildTopAppBar(String nextSymbol) {
+    final p = _p;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20),
       child: Row(
@@ -366,49 +368,61 @@ class _UltimateGameScreenState extends State<UltimateGameScreen>
             icon: Container(
               padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
-                color: _surfaceColor,
+                color: p.surfaceColor,
                 borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: _lineColor, width: 1),
+                border: Border.all(color: p.lineColor, width: 1),
               ),
-              child: const Icon(Icons.arrow_back_rounded, color: Colors.white, size: 20),
+              child: Icon(Icons.arrow_back_rounded, color: p.textPrimary, size: 20),
             ),
           ),
 
           // Logo / Title
-          Row(
-            children: [
-              Text('ULTIMATE ', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white70)),
-              Text('O', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: _accentO)),
-              Text('X', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: _accentX)),
-              Text('O', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: _accentO)),
-            ],
+          Flexible(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                children: [
+                  Text('ULTIMATE ', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: p.textSecondary)),
+                  Text('O', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: p.accentO)),
+                  Text('X', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: p.accentX)),
+                  Text('O', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: p.accentO)),
+                ],
+              ),
+            ),
           ),
 
-          // Game mode badge
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-            decoration: BoxDecoration(
-              color: _isOnline
-                  ? const Color(0xFF00E5FF).withAlpha(25)
-                  : _playerColor(_playerSymbol).withAlpha(25),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: _isOnline
-                    ? const Color(0xFF00E5FF)
-                    : _playerColor(_playerSymbol),
-                width: 1,
+          // Game mode badge + theme toggle
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                decoration: BoxDecoration(
+                  color: _isOnline
+                      ? p.accentOnline.withAlpha(25)
+                      : _playerColor(_playerSymbol).withAlpha(25),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: _isOnline
+                        ? p.accentOnline
+                        : _playerColor(_playerSymbol),
+                    width: 1,
+                  ),
+                ),
+                child: Text(
+                  _isOnline ? 'ONLINE • ${widget.roomCode ?? "P2P"}' : 'BOT',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: _isOnline
+                        ? p.accentOnline
+                        : _playerColor(_playerSymbol),
+                  ),
+                ),
               ),
-            ),
-            child: Text(
-              _isOnline ? 'ONLINE • ${widget.roomCode ?? "P2P"}' : 'BOT',
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-                color: _isOnline
-                    ? const Color(0xFF00E5FF)
-                    : _playerColor(_playerSymbol),
-              ),
-            ),
+              const SizedBox(width: 8),
+              const ThemeToggleButton(),
+            ],
           ),
         ],
       ),
@@ -416,6 +430,7 @@ class _UltimateGameScreenState extends State<UltimateGameScreen>
   }
 
   Widget _buildScoreBoard() {
+    final p = _p;
     final labelLeft = 'YOU ($_playerSymbol)';
     final scoreLeft = _humanScore;
     final colorLeft = _playerColor(_playerSymbol);
@@ -429,9 +444,18 @@ class _UltimateGameScreenState extends State<UltimateGameScreen>
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 24),
       decoration: BoxDecoration(
-        color: _surfaceColor,
+        color: p.surfaceColor,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: _lineColor, width: 1),
+        border: Border.all(color: p.lineColor, width: 1),
+        boxShadow: p.isDark
+            ? []
+            : [
+                BoxShadow(
+                  color: p.shadowColor,
+                  blurRadius: 12,
+                  offset: const Offset(0, 4),
+                ),
+              ],
       ),
       child: Stack(
         children: [
@@ -442,7 +466,7 @@ class _UltimateGameScreenState extends State<UltimateGameScreen>
               children: [
                 _buildScoreItem(labelLeft, scoreLeft, colorLeft),
                 _buildDivider(),
-                _buildScoreItem('DRAW', _game.scoreDraw, Colors.white54),
+                _buildScoreItem('DRAW', _game.scoreDraw, p.textMuted),
                 _buildDivider(),
                 _buildScoreItem(labelRight, scoreRight, colorRight),
               ],
@@ -456,10 +480,10 @@ class _UltimateGameScreenState extends State<UltimateGameScreen>
                 key: const ValueKey('reset_scores_button'),
                 tooltip: 'Reset scores',
                 onPressed: _resetSavedScores,
-                icon: const Icon(
+                icon: Icon(
                   Icons.delete_sweep_outlined,
                   size: 16,
-                  color: Colors.white38,
+                  color: p.textSubtle,
                 ),
                 constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
                 padding: EdgeInsets.zero,
@@ -478,7 +502,7 @@ class _UltimateGameScreenState extends State<UltimateGameScreen>
           style: TextStyle(
             fontSize: 11,
             fontWeight: FontWeight.w700,
-            color: color.withAlpha(180),
+            color: color.withAlpha(_p.isDark ? 180 : 215),
             letterSpacing: 1,
           ),
         ),
@@ -499,25 +523,26 @@ class _UltimateGameScreenState extends State<UltimateGameScreen>
     return Container(
       width: 1,
       height: 30,
-      color: _lineColor,
+      color: _p.lineColor,
     );
   }
 
   Widget _buildTurnIndicator() {
+    final p = _p;
     if (_isOnline && _peerDisconnected) {
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
         decoration: BoxDecoration(
-          color: _accentO.withAlpha(30),
+          color: p.accentO.withAlpha(30),
           borderRadius: BorderRadius.circular(30),
-          border: Border.all(color: _accentO, width: 1),
+          border: Border.all(color: p.accentO, width: 1),
         ),
-        child: const Text(
+        child: Text(
           'Opponent disconnected from room',
           style: TextStyle(
             fontSize: 13,
             fontWeight: FontWeight.w700,
-            color: _accentO,
+            color: p.accentO,
           ),
         ),
       );
@@ -574,14 +599,24 @@ class _UltimateGameScreenState extends State<UltimateGameScreen>
   }
 
   Widget _buildUltimateBoard(double size) {
+    final p = _p;
     return Container(
       width: size,
       height: size,
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: _surfaceColor,
+        color: p.surfaceColor,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: _lineColor, width: 2),
+        border: Border.all(color: p.lineColor, width: 2),
+        boxShadow: p.isDark
+            ? []
+            : [
+                BoxShadow(
+                  color: p.shadowColor,
+                  blurRadius: 14,
+                  offset: const Offset(0, 6),
+                ),
+              ],
       ),
       child: Column(
         children: List.generate(3, (row) {
@@ -601,6 +636,7 @@ class _UltimateGameScreenState extends State<UltimateGameScreen>
   }
 
   Widget _buildLocalBoard(int boardIndex) {
+    final p = _p;
     bool isActive = _game.activeBoardIndex == null || _game.activeBoardIndex == boardIndex;
     bool isWon = _game.globalBoard[boardIndex] != null;
     bool isFull = _game.localBoards[boardIndex].every((cell) => cell != null);
@@ -610,13 +646,15 @@ class _UltimateGameScreenState extends State<UltimateGameScreen>
     if (isWon || isFull) isActive = false;
 
     // Highlight the active board
-    Color boardBorderColor = isActive ? _activeBoardColor.withAlpha(150) : _lineColor.withAlpha(100);
+    Color boardBorderColor = isActive
+        ? p.activeBoardColor.withAlpha(p.isDark ? 150 : 210)
+        : p.lineColor.withAlpha(p.isDark ? 100 : 180);
     double borderWidth = isActive ? 2.5 : 1.0;
 
     return Container(
       margin: const EdgeInsets.all(3),
       decoration: BoxDecoration(
-        color: isActive ? _activeBoardColor.withAlpha(15) : Colors.transparent,
+        color: isActive ? p.activeBoardColor.withAlpha(p.isDark ? 15 : 18) : Colors.transparent,
         border: Border.all(color: boardBorderColor, width: borderWidth),
         borderRadius: BorderRadius.circular(8),
       ),
@@ -641,7 +679,7 @@ class _UltimateGameScreenState extends State<UltimateGameScreen>
           if (isWon)
             Container(
               decoration: BoxDecoration(
-                color: _bgColor.withAlpha(220),
+                color: p.overlayBg,
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Center(
@@ -653,7 +691,7 @@ class _UltimateGameScreenState extends State<UltimateGameScreen>
                     color: _playerColor(_game.globalBoard[boardIndex]),
                     shadows: [
                       Shadow(
-                        color: _playerColor(_game.globalBoard[boardIndex]).withAlpha(100),
+                        color: _playerColor(_game.globalBoard[boardIndex]).withAlpha(p.isDark ? 100 : 60),
                         blurRadius: 10,
                       )
                     ],
@@ -667,6 +705,7 @@ class _UltimateGameScreenState extends State<UltimateGameScreen>
   }
 
   Widget _buildLocalCell(int boardIndex, int cellIndex, bool isBoardActive) {
+    final p = _p;
     final value = _game.localBoards[boardIndex][cellIndex];
     final color = _playerColor(value);
     
@@ -684,8 +723,8 @@ class _UltimateGameScreenState extends State<UltimateGameScreen>
       child: Container(
         decoration: BoxDecoration(
           border: Border(
-            right: showRight ? BorderSide(color: _lineColor.withAlpha(100), width: 1) : BorderSide.none,
-            bottom: showBottom ? BorderSide(color: _lineColor.withAlpha(100), width: 1) : BorderSide.none,
+            right: showRight ? BorderSide(color: p.lineColor.withAlpha(p.isDark ? 100 : 180), width: 1) : BorderSide.none,
+            bottom: showBottom ? BorderSide(color: p.lineColor.withAlpha(p.isDark ? 100 : 180), width: 1) : BorderSide.none,
           ),
           color: isCellWin ? color.withAlpha(30) : Colors.transparent,
         ),
@@ -705,7 +744,7 @@ class _UltimateGameScreenState extends State<UltimateGameScreen>
                       height: 4,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: _lineColor,
+                        color: p.lineColor,
                       ),
                     )
                   : const SizedBox.shrink(),
@@ -715,6 +754,7 @@ class _UltimateGameScreenState extends State<UltimateGameScreen>
   }
 
   Widget _buildStatusArea() {
+    final p = _p;
     if (_game.winner != null) {
       final color = _playerColor(_game.winner);
       final winText = _isOnline
@@ -746,16 +786,16 @@ class _UltimateGameScreenState extends State<UltimateGameScreen>
         margin: const EdgeInsets.symmetric(horizontal: 32),
         padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 28),
         decoration: BoxDecoration(
-          color: Colors.white.withAlpha(12),
+          color: p.drawBannerBg,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: Colors.white24, width: 1.5),
+          border: Border.all(color: p.drawBannerBorder, width: 1.5),
         ),
-        child: const Text(
+        child: Text(
           "It's a draw!",
           style: TextStyle(
             fontSize: 16,
             fontWeight: FontWeight.w700,
-            color: Colors.white70,
+            color: p.textSecondary,
           ),
         ),
       );
@@ -764,6 +804,7 @@ class _UltimateGameScreenState extends State<UltimateGameScreen>
   }
 
   Widget _buildResetButton() {
+    final p = _p;
     final isVsBot = widget.gameMode == GameMode.ultimateVsBot;
     final String buttonText;
     if (_game.isGameOver) {
@@ -784,14 +825,14 @@ class _UltimateGameScreenState extends State<UltimateGameScreen>
         padding: const EdgeInsets.symmetric(vertical: 12),
         decoration: BoxDecoration(
           gradient: LinearGradient(
-            colors: [_accentX, const Color(0xFF9B59B6)],
+            colors: [p.accentX, const Color(0xFF9B59B6)],
             begin: Alignment.centerLeft,
             end: Alignment.centerRight,
           ),
           borderRadius: BorderRadius.circular(16),
           boxShadow: [
             BoxShadow(
-              color: _accentX.withAlpha(80),
+              color: p.accentX.withAlpha(80),
               blurRadius: 16,
               offset: const Offset(0, 6),
             ),

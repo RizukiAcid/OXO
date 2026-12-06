@@ -4,6 +4,7 @@ import 'game_logic.dart';
 import 'game_mode.dart';
 import 'p2p_service.dart';
 import 'score_storage.dart';
+import 'theme_controller.dart';
 
 class GameScreen extends StatefulWidget {
   final GameMode gameMode;
@@ -60,11 +61,7 @@ class _GameScreenState extends State<GameScreen>
   final List<AnimationController> _cellControllers = [];
   final List<Animation<double>> _cellScales = [];
 
-  static const _bgColor = Color(0xFF12121F);
-  static const _surfaceColor = Color(0xFF1E1E30);
-  static const _accentX = Color(0xFF6C63FF);   // purple for X
-  static const _accentO = Color(0xFFFF6584);   // rose for O
-  static const _lineColor = Color(0xFF2E2E45);
+  OxoThemePalette get _p => OxoThemeController.instance.palette;
 
   @override
   void initState() {
@@ -470,9 +467,9 @@ class _GameScreenState extends State<GameScreen>
   }
 
   Color _playerColor(String? player) {
-    if (player == 'X') return _accentX;
-    if (player == 'O') return _accentO;
-    return Colors.white;
+    if (player == 'X') return _p.accentX;
+    if (player == 'O') return _p.accentO;
+    return _p.textPrimary;
   }
 
   @override
@@ -489,40 +486,46 @@ class _GameScreenState extends State<GameScreen>
         if (didPop) return;
         Navigator.pop(context, widget.gameMode == GameMode.vsBot ? nextSymbol : null);
       },
-      child: Scaffold(
-        backgroundColor: _bgColor,
-        body: SafeArea(
-          child: Column(
-            children: [
-              const SizedBox(height: 14),
-              _buildTopAppBar(nextSymbol),
-              const SizedBox(height: 14),
-              _buildModeToggle(),
-              const SizedBox(height: 14),
-              _buildScoreBoard(),
-              const SizedBox(height: 16),
-              _buildTurnIndicator(),
-              const SizedBox(height: 16),
-              Expanded(
-                child: Center(
-                  child: SlideTransition(
-                    position: _boardShakeAnimation,
-                    child: _buildBoard(boardSize),
+      child: ListenableBuilder(
+        listenable: OxoThemeController.instance,
+        builder: (context, _) {
+          return Scaffold(
+            backgroundColor: _p.bgColor,
+            body: SafeArea(
+              child: Column(
+                children: [
+                  const SizedBox(height: 14),
+                  _buildTopAppBar(nextSymbol),
+                  const SizedBox(height: 14),
+                  _buildModeToggle(),
+                  const SizedBox(height: 14),
+                  _buildScoreBoard(),
+                  const SizedBox(height: 16),
+                  _buildTurnIndicator(),
+                  const SizedBox(height: 16),
+                  Expanded(
+                    child: Center(
+                      child: SlideTransition(
+                        position: _boardShakeAnimation,
+                        child: _buildBoard(boardSize),
+                      ),
+                    ),
                   ),
-                ),
+                  _buildStatusArea(),
+                  const SizedBox(height: 16),
+                  _buildResetButton(),
+                  const SizedBox(height: 24),
+                ],
               ),
-              _buildStatusArea(),
-              const SizedBox(height: 16),
-              _buildResetButton(),
-              const SizedBox(height: 24),
-            ],
-          ),
-        ),
+            ),
+          );
+        },
       ),
     );
   }
 
   Widget _buildTopAppBar(String nextSymbol) {
+    final p = _p;
     final String ruleTag;
     switch (_game.rule) {
       case BoardRule.classic:
@@ -549,49 +552,61 @@ class _GameScreenState extends State<GameScreen>
             icon: Container(
               padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
-                color: _surfaceColor,
+                color: p.surfaceColor,
                 borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: _lineColor, width: 1),
+                border: Border.all(color: p.lineColor, width: 1),
               ),
-              child: const Icon(Icons.arrow_back_rounded, color: Colors.white, size: 20),
+              child: Icon(Icons.arrow_back_rounded, color: p.textPrimary, size: 20),
             ),
           ),
 
           // Logo / Title
           Row(
             children: [
-              Text('O', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: _accentO)),
-              Text('X', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: _accentX)),
-              Text('O', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: _accentO)),
+              Text('O', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: p.accentO)),
+              Text('X', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: p.accentX)),
+              Text('O', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: p.accentO)),
             ],
           ),
 
-          // Game mode badge
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            decoration: BoxDecoration(
-              color: _isOnline
-                  ? const Color(0xFF00E5FF).withAlpha(25)
-                  : _playerColor(_playerSymbol).withAlpha(25),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: _isOnline
-                    ? const Color(0xFF00E5FF)
-                    : _playerColor(_playerSymbol),
-                width: 1,
-              ),
-            ),
-            child: Text(
-              _isOnline
-                  ? 'ONLINE • ${widget.roomCode ?? "P2P"}$ruleTag'
-                  : 'VS BOT (${widget.difficulty.label.toUpperCase()} • $_playerSymbol$ruleTag)',
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-                color: _isOnline
-                    ? const Color(0xFF00E5FF)
-                    : _playerColor(_playerSymbol),
-              ),
+          // Game mode badge + theme toggle
+          Flexible(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: _isOnline
+                          ? p.accentOnline.withAlpha(25)
+                          : _playerColor(_playerSymbol).withAlpha(25),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: _isOnline
+                            ? p.accentOnline
+                            : _playerColor(_playerSymbol),
+                        width: 1,
+                      ),
+                    ),
+                    child: Text(
+                      _isOnline
+                          ? 'ONLINE • ${widget.roomCode ?? "P2P"}$ruleTag'
+                          : 'VS BOT (${widget.difficulty.label.toUpperCase()} • $_playerSymbol$ruleTag)',
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: _isOnline
+                            ? p.accentOnline
+                            : _playerColor(_playerSymbol),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                const ThemeToggleButton(),
+              ],
             ),
           ),
         ],
@@ -600,13 +615,14 @@ class _GameScreenState extends State<GameScreen>
   }
 
   Widget _buildModeToggle() {
+    final p = _p;
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 20),
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: _surfaceColor,
+        color: p.surfaceColor,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: _lineColor, width: 1),
+        border: Border.all(color: p.lineColor, width: 1),
       ),
       child: Row(
         children: [
@@ -647,6 +663,7 @@ class _GameScreenState extends State<GameScreen>
     required bool isSelected,
     required VoidCallback onTap,
   }) {
+    final p = _p;
     final keySuffix = label.toLowerCase().replaceAll(' ', '_').replaceAll('-', '_');
     return GestureDetector(
       key: ValueKey('toggle_$keySuffix'),
@@ -656,16 +673,16 @@ class _GameScreenState extends State<GameScreen>
         duration: const Duration(milliseconds: 200),
         padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
         decoration: BoxDecoration(
-          color: isSelected ? _accentX.withAlpha(45) : Colors.transparent,
+          color: isSelected ? p.accentX.withAlpha(p.isDark ? 45 : 28) : Colors.transparent,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
-            color: isSelected ? _accentX : Colors.transparent,
+            color: isSelected ? p.accentX : Colors.transparent,
             width: 1.5,
           ),
           boxShadow: isSelected
               ? [
                   BoxShadow(
-                    color: _accentX.withAlpha(50),
+                    color: p.accentX.withAlpha(p.isDark ? 50 : 28),
                     blurRadius: 8,
                     offset: const Offset(0, 2),
                   ),
@@ -680,7 +697,7 @@ class _GameScreenState extends State<GameScreen>
               Icon(
                 icon,
                 size: 14,
-                color: isSelected ? Colors.white : Colors.white54,
+                color: isSelected ? p.accentX : p.textMuted,
               ),
               const SizedBox(width: 4),
               Text(
@@ -688,7 +705,7 @@ class _GameScreenState extends State<GameScreen>
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
-                  color: isSelected ? Colors.white : Colors.white60,
+                  color: isSelected ? p.textPrimary : p.textSecondary,
                   letterSpacing: 0.2,
                 ),
               ),
@@ -700,6 +717,7 @@ class _GameScreenState extends State<GameScreen>
   }
 
   Widget _buildScoreBoard() {
+    final p = _p;
     final labelLeft = 'YOU ($_playerSymbol)';
     final scoreLeft = _humanScore;
     final colorLeft = _playerColor(_playerSymbol);
@@ -713,9 +731,18 @@ class _GameScreenState extends State<GameScreen>
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 24),
       decoration: BoxDecoration(
-        color: _surfaceColor,
+        color: p.surfaceColor,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: _lineColor, width: 1),
+        border: Border.all(color: p.lineColor, width: 1),
+        boxShadow: p.isDark
+            ? []
+            : [
+                BoxShadow(
+                  color: p.shadowColor,
+                  blurRadius: 12,
+                  offset: const Offset(0, 4),
+                ),
+              ],
       ),
       child: Stack(
         children: [
@@ -726,7 +753,7 @@ class _GameScreenState extends State<GameScreen>
               children: [
                 _buildScoreItem(labelLeft, scoreLeft, colorLeft),
                 _buildDivider(),
-                _buildScoreItem('DRAW', _game.scoreDraw, Colors.white54),
+                _buildScoreItem('DRAW', _game.scoreDraw, p.textMuted),
                 _buildDivider(),
                 _buildScoreItem(labelRight, scoreRight, colorRight),
               ],
@@ -740,10 +767,10 @@ class _GameScreenState extends State<GameScreen>
                 key: const ValueKey('reset_scores_button'),
                 tooltip: 'Reset scores',
                 onPressed: _resetSavedScores,
-                icon: const Icon(
+                icon: Icon(
                   Icons.delete_sweep_outlined,
                   size: 16,
-                  color: Colors.white38,
+                  color: p.textSubtle,
                 ),
                 constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
                 padding: EdgeInsets.zero,
@@ -762,7 +789,7 @@ class _GameScreenState extends State<GameScreen>
           style: TextStyle(
             fontSize: 11,
             fontWeight: FontWeight.w700,
-            color: color.withAlpha(180),
+            color: color.withAlpha(_p.isDark ? 180 : 215),
             letterSpacing: 1,
           ),
         ),
@@ -783,25 +810,26 @@ class _GameScreenState extends State<GameScreen>
     return Container(
       width: 1,
       height: 38,
-      color: _lineColor,
+      color: _p.lineColor,
     );
   }
 
   Widget _buildTurnIndicator() {
+    final p = _p;
     if (_isOnline && _peerDisconnected) {
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
         decoration: BoxDecoration(
-          color: _accentO.withAlpha(30),
+          color: p.accentO.withAlpha(30),
           borderRadius: BorderRadius.circular(30),
-          border: Border.all(color: _accentO, width: 1),
+          border: Border.all(color: p.accentO, width: 1),
         ),
-        child: const Text(
+        child: Text(
           'Opponent disconnected from room',
           style: TextStyle(
             fontSize: 13,
             fontWeight: FontWeight.w700,
-            color: _accentO,
+            color: p.accentO,
           ),
         ),
       );
@@ -946,10 +974,10 @@ class _GameScreenState extends State<GameScreen>
         decoration: BoxDecoration(
           border: Border(
             right: showRight
-                ? BorderSide(color: _lineColor, width: 2)
+                ? BorderSide(color: _p.lineColor, width: 2)
                 : BorderSide.none,
             bottom: showBottom
-                ? BorderSide(color: _lineColor, width: 2)
+                ? BorderSide(color: _p.lineColor, width: 2)
                 : BorderSide.none,
           ),
           color: cellBgColor,
@@ -1108,14 +1136,15 @@ class _GameScreenState extends State<GameScreen>
     return Container(
       width: 8,
       height: 8,
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: _lineColor,
+        color: _p.lineColor,
       ),
     );
   }
 
   Widget _buildStatusArea() {
+    final p = _p;
     if (_game.winner != null) {
       final color = _playerColor(_game.winner);
       final winText = _isOnline
@@ -1147,16 +1176,16 @@ class _GameScreenState extends State<GameScreen>
         margin: const EdgeInsets.symmetric(horizontal: 32),
         padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 28),
         decoration: BoxDecoration(
-          color: Colors.white.withAlpha(12),
+          color: p.drawBannerBg,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: Colors.white24, width: 1.5),
+          border: Border.all(color: p.drawBannerBorder, width: 1.5),
         ),
-        child: const Text(
+        child: Text(
           "It's a draw!",
           style: TextStyle(
             fontSize: 18,
             fontWeight: FontWeight.w700,
-            color: Colors.white70,
+            color: p.textSecondary,
           ),
         ),
       );
@@ -1165,6 +1194,7 @@ class _GameScreenState extends State<GameScreen>
   }
 
   Widget _buildResetButton() {
+    final p = _p;
     final isVsBot = widget.gameMode == GameMode.vsBot;
     final String buttonText;
     if (_game.isGameOver) {
@@ -1186,14 +1216,14 @@ class _GameScreenState extends State<GameScreen>
         padding: const EdgeInsets.symmetric(vertical: 14),
         decoration: BoxDecoration(
           gradient: LinearGradient(
-            colors: [_accentX, const Color(0xFF9B59B6)],
+            colors: [p.accentX, const Color(0xFF9B59B6)],
             begin: Alignment.centerLeft,
             end: Alignment.centerRight,
           ),
           borderRadius: BorderRadius.circular(16),
           boxShadow: [
             BoxShadow(
-              color: _accentX.withAlpha(80),
+              color: p.accentX.withAlpha(80),
               blurRadius: 16,
               offset: const Offset(0, 6),
             ),

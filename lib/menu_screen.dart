@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'game_mode.dart';
 import 'game_screen.dart';
 import 'p2p_service.dart';
+import 'theme_controller.dart';
 import 'ultimate_game_screen.dart';
 
 enum BotGameVariant {
@@ -21,12 +22,7 @@ class MenuScreen extends StatefulWidget {
 }
 
 class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
-  static const _bgColor = Color(0xFF12121F);
-  static const _surfaceColor = Color(0xFF1E1E30);
-  static const _accentX = Color(0xFF6C63FF); // Purple
-  static const _accentO = Color(0xFFFF6584); // Rose
-  static const _accentOnline = Color(0xFF00E5FF); // Cyan
-  static const _lineColor = Color(0xFF2E2E45);
+  OxoThemePalette get _p => OxoThemeController.instance.palette;
 
   BotDifficulty _selectedDifficulty = BotDifficulty.medium;
   String _playerSymbol = 'X'; // 'X' = Play 1st, 'O' = Play 2nd
@@ -231,6 +227,7 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
                 ? P2PService.instance.buildInviteUrl(activeRoomCode!)
                 : '';
 
+            final p = _p;
             return SingleChildScrollView(
               child: Container(
                 padding: EdgeInsets.only(
@@ -240,10 +237,10 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
                   bottom: 28 + MediaQuery.of(context).viewInsets.bottom,
                 ),
                 decoration: BoxDecoration(
-                  color: _surfaceColor,
+                  color: p.surfaceColor,
                   borderRadius:
                       const BorderRadius.vertical(top: Radius.circular(28)),
-                  border: Border.all(color: _lineColor, width: 1),
+                  border: Border.all(color: p.lineColor, width: 1),
                 ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -254,17 +251,17 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
                         Container(
                           padding: const EdgeInsets.all(10),
                           decoration: BoxDecoration(
-                            color: _accentOnline.withAlpha(30),
+                            color: p.accentOnline.withAlpha(30),
                             borderRadius: BorderRadius.circular(12),
                           ),
-                          child: const Icon(
+                          child: Icon(
                             Icons.wifi_tethering_rounded,
-                            color: _accentOnline,
+                            color: p.accentOnline,
                             size: 24,
                           ),
                         ),
                         const SizedBox(width: 14),
-                        const Expanded(
+                        Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -273,14 +270,14 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
                                 style: TextStyle(
                                   fontSize: 20,
                                   fontWeight: FontWeight.bold,
-                                  color: Colors.white,
+                                  color: p.textPrimary,
                                 ),
                               ),
                               Text(
                                 'Pair up with a 6-character key or invite link',
                                 style: TextStyle(
                                   fontSize: 13,
-                                  color: Colors.white54,
+                                  color: p.textMuted,
                                 ),
                               ),
                             ],
@@ -294,9 +291,9 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
                     Container(
                       padding: const EdgeInsets.all(4),
                       decoration: BoxDecoration(
-                        color: _bgColor,
+                        color: p.bgColor,
                         borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: _lineColor),
+                        border: Border.all(color: p.lineColor),
                       ),
                       child: Row(
                         children: [
@@ -317,12 +314,12 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
                                     const EdgeInsets.symmetric(vertical: 10),
                                 decoration: BoxDecoration(
                                   color: isCreateTab
-                                      ? _accentOnline.withAlpha(35)
+                                      ? p.accentOnline.withAlpha(35)
                                       : Colors.transparent,
                                   borderRadius: BorderRadius.circular(10),
                                   border: Border.all(
                                     color: isCreateTab
-                                        ? _accentOnline
+                                        ? p.accentOnline
                                         : Colors.transparent,
                                   ),
                                 ),
@@ -333,8 +330,8 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
                                       fontSize: 13,
                                       fontWeight: FontWeight.bold,
                                       color: isCreateTab
-                                          ? Colors.white
-                                          : Colors.white54,
+                                          ? p.textPrimary
+                                          : p.textMuted,
                                     ),
                                   ),
                                 ),
@@ -360,12 +357,12 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
                                     const EdgeInsets.symmetric(vertical: 10),
                                 decoration: BoxDecoration(
                                   color: !isCreateTab
-                                      ? _accentOnline.withAlpha(35)
+                                      ? p.accentOnline.withAlpha(35)
                                       : Colors.transparent,
                                   borderRadius: BorderRadius.circular(10),
                                   border: Border.all(
                                     color: !isCreateTab
-                                        ? _accentOnline
+                                        ? p.accentOnline
                                         : Colors.transparent,
                                   ),
                                 ),
@@ -376,8 +373,8 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
                                       fontSize: 13,
                                       fontWeight: FontWeight.bold,
                                       color: !isCreateTab
-                                          ? Colors.white
-                                          : Colors.white54,
+                                          ? p.textPrimary
+                                          : p.textMuted,
                                     ),
                                   ),
                                 ),
@@ -390,13 +387,13 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
                     const SizedBox(height: 20),
 
                     if (isCreateTab) ...[
-                      const Text(
+                      Text(
                         'GAME MODE',
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w800,
                           letterSpacing: 1.5,
-                          color: Colors.white38,
+                          color: p.textSubtle,
                         ),
                       ),
                       const SizedBox(height: 10),
@@ -427,13 +424,13 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
                         ],
                       ),
                       const SizedBox(height: 20),
-                      const Text(
+                      Text(
                         'PAIR-UP ROOM KEY',
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w800,
                           letterSpacing: 1.5,
-                          color: Colors.white38,
+                          color: p.textSubtle,
                         ),
                       ),
                       const SizedBox(height: 10),
@@ -444,10 +441,10 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
                           horizontal: 20,
                         ),
                         decoration: BoxDecoration(
-                          color: _bgColor,
+                          color: p.bgColor,
                           borderRadius: BorderRadius.circular(18),
                           border: Border.all(
-                            color: _accentOnline.withAlpha(110),
+                            color: p.accentOnline.withAlpha(110),
                             width: 1.5,
                           ),
                         ),
@@ -456,11 +453,11 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
                             Text(
                               activeRoomCode ?? '------',
                               key: const ValueKey('generated_room_code'),
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 32,
                                 fontWeight: FontWeight.w900,
                                 letterSpacing: 6,
-                                color: _accentOnline,
+                                color: p.accentOnline,
                               ),
                             ),
                             const SizedBox(height: 14),
@@ -482,21 +479,21 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
                                                   'Copied room key $activeRoomCode';
                                             });
                                           },
-                                    icon: const Icon(
+                                    icon: Icon(
                                       Icons.copy_rounded,
                                       size: 16,
-                                      color: Colors.white,
+                                      color: p.textPrimary,
                                     ),
-                                    label: const Text(
+                                    label: Text(
                                       'Copy Key',
                                       style: TextStyle(
                                         fontSize: 12,
                                         fontWeight: FontWeight.bold,
-                                        color: Colors.white,
+                                        color: p.textPrimary,
                                       ),
                                     ),
                                     style: OutlinedButton.styleFrom(
-                                      side: const BorderSide(color: _lineColor),
+                                      side: BorderSide(color: p.lineColor),
                                       padding: const EdgeInsets.symmetric(
                                         vertical: 12,
                                       ),
@@ -521,22 +518,22 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
                                                   'Copied shareable invite link';
                                             });
                                           },
-                                    icon: const Icon(
+                                    icon: Icon(
                                       Icons.link_rounded,
                                       size: 16,
-                                      color: _accentOnline,
+                                      color: p.accentOnline,
                                     ),
-                                    label: const Text(
+                                    label: Text(
                                       'Invite Link',
                                       style: TextStyle(
                                         fontSize: 12,
                                         fontWeight: FontWeight.bold,
-                                        color: _accentOnline,
+                                        color: p.accentOnline,
                                       ),
                                     ),
                                     style: OutlinedButton.styleFrom(
                                       side: BorderSide(
-                                        color: _accentOnline.withAlpha(120),
+                                        color: p.accentOnline.withAlpha(120),
                                       ),
                                       padding: const EdgeInsets.symmetric(
                                         vertical: 12,
@@ -557,10 +554,10 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
                         Center(
                           child: Text(
                             feedbackText!,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
-                              color: _accentOnline,
+                              color: p.accentOnline,
                             ),
                           ),
                         ),
@@ -569,13 +566,13 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          const SizedBox(
+                          SizedBox(
                             width: 14,
                             height: 14,
                             child: CircularProgressIndicator(
                               strokeWidth: 2,
                               valueColor:
-                                  AlwaysStoppedAnimation<Color>(_accentOnline),
+                                  AlwaysStoppedAnimation<Color>(p.accentOnline),
                             ),
                           ),
                           const SizedBox(width: 10),
@@ -585,22 +582,22 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
                                   ? (P2PService.instance.errorMessage ??
                                       'Connection error')
                                   : 'Waiting for opponent to enter key...',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 13,
-                                color: Colors.white70,
+                                color: p.textSecondary,
                               ),
                             ),
                           ),
                         ],
                       ),
                     ] else ...[
-                      const Text(
+                      Text(
                         'ENTER 6-CHARACTER ROOM KEY',
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w800,
                           letterSpacing: 1.5,
-                          color: Colors.white38,
+                          color: p.textSubtle,
                         ),
                       ),
                       const SizedBox(height: 10),
@@ -609,34 +606,34 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
                         controller: joinController,
                         textCapitalization: TextCapitalization.characters,
                         maxLength: 6,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 24,
                           fontWeight: FontWeight.w900,
                           letterSpacing: 6,
-                          color: Colors.white,
+                          color: p.textPrimary,
                         ),
                         textAlign: TextAlign.center,
                         decoration: InputDecoration(
                           counterText: '',
                           hintText: 'K7M9P2',
-                          hintStyle: const TextStyle(
-                            color: Colors.white24,
+                          hintStyle: TextStyle(
+                            color: p.hintText,
                             letterSpacing: 6,
                           ),
                           filled: true,
-                          fillColor: _bgColor,
+                          fillColor: p.bgColor,
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(16),
-                            borderSide: const BorderSide(color: _lineColor),
+                            borderSide: BorderSide(color: p.lineColor),
                           ),
                           enabledBorder: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(16),
-                            borderSide: const BorderSide(color: _lineColor),
+                            borderSide: BorderSide(color: p.lineColor),
                           ),
                           focusedBorder: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(16),
-                            borderSide: const BorderSide(
-                              color: _accentOnline,
+                            borderSide: BorderSide(
+                              color: p.accentOnline,
                               width: 2,
                             ),
                           ),
@@ -647,10 +644,10 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
                         const SizedBox(height: 10),
                         Text(
                           P2PService.instance.errorMessage!,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
-                            color: _accentO,
+                            color: p.accentO,
                           ),
                         ),
                       ],
@@ -667,8 +664,8 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
                                   setModalState(() {});
                                 },
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: _accentOnline,
-                            foregroundColor: _bgColor,
+                            backgroundColor: p.accentOnline,
+                            foregroundColor: p.buttonFgOnOnline,
                             padding: const EdgeInsets.symmetric(vertical: 16),
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(16),
@@ -707,6 +704,7 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
     required BotGameVariant variant,
     required void Function(void Function()) setModalState,
   }) {
+    final p = _p;
     final isSelected = _onlineVariant == variant;
     return GestureDetector(
       key: ValueKey('online_variant_${variant.name}'),
@@ -722,10 +720,10 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         decoration: BoxDecoration(
-          color: isSelected ? _accentOnline.withAlpha(30) : _bgColor,
+          color: isSelected ? p.accentOnline.withAlpha(30) : p.bgColor,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
-            color: isSelected ? _accentOnline : _lineColor,
+            color: isSelected ? p.accentOnline : p.lineColor,
             width: isSelected ? 1.5 : 1,
           ),
         ),
@@ -734,7 +732,7 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
           style: TextStyle(
             fontSize: 12,
             fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
-            color: isSelected ? Colors.white : Colors.white70,
+            color: isSelected ? p.textPrimary : p.textSecondary,
           ),
         ),
       ),
@@ -748,6 +746,7 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
       isScrollControlled: true,
       builder: (context) => StatefulBuilder(
         builder: (context, setModalState) {
+          final p = _p;
           return SingleChildScrollView(
             child: Container(
               padding: EdgeInsets.only(
@@ -757,12 +756,12 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
                 bottom: 28 + MediaQuery.of(context).viewInsets.bottom,
               ),
               decoration: BoxDecoration(
-                color: _surfaceColor,
+                color: p.surfaceColor,
                 borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-                border: Border.all(color: _lineColor, width: 1),
+                border: Border.all(color: p.lineColor, width: 1),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withAlpha(120),
+                    color: p.shadowColor,
                     blurRadius: 20,
                     offset: const Offset(0, -5),
                   ),
@@ -778,13 +777,13 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
                       Container(
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
-                          color: _accentO.withAlpha(30),
+                          color: p.accentO.withAlpha(30),
                           borderRadius: BorderRadius.circular(12),
                         ),
-                        child: const Icon(Icons.smart_toy_rounded, color: _accentO, size: 24),
+                        child: Icon(Icons.smart_toy_rounded, color: p.accentO, size: 24),
                       ),
                       const SizedBox(width: 14),
-                      const Expanded(
+                      Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -793,14 +792,14 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
                               style: TextStyle(
                                 fontSize: 20,
                                 fontWeight: FontWeight.bold,
-                                color: Colors.white,
+                                color: p.textPrimary,
                               ),
                             ),
                             Text(
                               'Configure variant, difficulty & turn order',
                               style: TextStyle(
                                 fontSize: 13,
-                                color: Colors.white54,
+                                color: p.textMuted,
                               ),
                             ),
                           ],
@@ -811,13 +810,13 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
                   const SizedBox(height: 24),
 
                   // Section 1: Game Variant Selection (Classic 3x3 vs Ultimate 9x9)
-                  const Text(
+                  Text(
                     'GAME VARIANT',
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w800,
                       letterSpacing: 1.5,
-                      color: Colors.white38,
+                      color: p.textSubtle,
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -828,7 +827,7 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
                           symbol: '3×3',
                           title: 'Classic',
                           subtitle: 'Standard grid',
-                          color: _accentX,
+                          color: p.accentX,
                           isSelected: _botGameVariant == BotGameVariant.classic,
                           onTap: () {
                             setModalState(() {
@@ -846,7 +845,7 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
                           symbol: '9×9',
                           title: 'Ultimate',
                           subtitle: '9 boards in 1',
-                          color: const Color(0xFF00E676),
+                          color: p.accentUltimate,
                           isSelected: _botGameVariant == BotGameVariant.ultimate,
                           onTap: () {
                             setModalState(() {
@@ -864,13 +863,13 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
                   const SizedBox(height: 24),
 
                   // Section 2: Play Order Selection (Play 1st as X or Play 2nd as O)
-                  const Text(
+                  Text(
                     'PLAY ORDER',
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w800,
                       letterSpacing: 1.5,
-                      color: Colors.white38,
+                      color: p.textSubtle,
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -881,7 +880,7 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
                           symbol: 'X',
                           title: 'Play 1st',
                           subtitle: 'You start as X',
-                          color: _accentX,
+                          color: p.accentX,
                           isSelected: _playerSymbol == 'X',
                           onTap: () {
                             setModalState(() {
@@ -899,7 +898,7 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
                           symbol: 'O',
                           title: 'Play 2nd',
                           subtitle: 'Bot starts as X',
-                          color: _accentO,
+                          color: p.accentO,
                           isSelected: _playerSymbol == 'O',
                           onTap: () {
                             setModalState(() {
@@ -917,13 +916,13 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
                   const SizedBox(height: 24),
 
                   // Section 3: Bot Difficulty Selection
-                  const Text(
+                  Text(
                     'BOT DIFFICULTY',
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w800,
                       letterSpacing: 1.5,
-                      color: Colors.white38,
+                      color: p.textSubtle,
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -945,10 +944,10 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
                           duration: const Duration(milliseconds: 200),
                           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
                           decoration: BoxDecoration(
-                            color: isSelected ? _accentO.withAlpha(25) : _bgColor,
+                            color: isSelected ? p.accentO.withAlpha(25) : p.bgColor,
                             borderRadius: BorderRadius.circular(16),
                             border: Border.all(
-                              color: isSelected ? _accentO : _lineColor,
+                              color: isSelected ? p.accentO : p.lineColor,
                               width: isSelected ? 2 : 1,
                             ),
                           ),
@@ -956,7 +955,7 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
                             children: [
                               Icon(
                                 isSelected ? Icons.radio_button_checked : Icons.radio_button_off,
-                                color: isSelected ? _accentO : Colors.white38,
+                                color: isSelected ? p.accentO : p.textSubtle,
                                 size: 22,
                               ),
                               const SizedBox(width: 16),
@@ -969,7 +968,7 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
                                       style: TextStyle(
                                         fontSize: 16,
                                         fontWeight: FontWeight.w700,
-                                        color: isSelected ? Colors.white : Colors.white70,
+                                        color: isSelected ? p.textPrimary : p.textSecondary,
                                       ),
                                     ),
                                     const SizedBox(height: 2),
@@ -977,7 +976,7 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
                                       diff.description,
                                       style: TextStyle(
                                         fontSize: 12,
-                                        color: isSelected ? _accentO.withAlpha(200) : Colors.white38,
+                                        color: isSelected ? p.accentO.withAlpha(210) : p.textSubtle,
                                       ),
                                     ),
                                   ],
@@ -1006,7 +1005,7 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
                         }
                       },
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: _accentO,
+                        backgroundColor: p.accentO,
                         padding: const EdgeInsets.symmetric(vertical: 16),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(16),
@@ -1040,6 +1039,7 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
     required bool isSelected,
     required VoidCallback onTap,
   }) {
+    final p = _p;
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(16),
@@ -1047,10 +1047,10 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
         duration: const Duration(milliseconds: 200),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
         decoration: BoxDecoration(
-          color: isSelected ? color.withAlpha(25) : _bgColor,
+          color: isSelected ? color.withAlpha(25) : p.bgColor,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
-            color: isSelected ? color : _lineColor,
+            color: isSelected ? color : p.lineColor,
             width: isSelected ? 2 : 1,
           ),
         ),
@@ -1090,7 +1090,7 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
                     style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.bold,
-                      color: isSelected ? Colors.white : Colors.white70,
+                      color: isSelected ? p.textPrimary : p.textSecondary,
                     ),
                   ),
                   const SizedBox(height: 2),
@@ -1098,7 +1098,7 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
                     subtitle,
                     style: TextStyle(
                       fontSize: 11,
-                      color: isSelected ? color.withAlpha(220) : Colors.white38,
+                      color: isSelected ? color.withAlpha(220) : p.textSubtle,
                     ),
                   ),
                 ],
@@ -1112,159 +1112,172 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: _bgColor,
-      body: SafeArea(
-        child: Stack(
-          children: [
-            // Background ambient glow circles
-            Positioned(
-              top: -60,
-              left: -60,
-              child: Container(
-                width: 200,
-                height: 200,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: _accentX.withAlpha(20),
-                ),
-              ),
-            ),
-            Positioned(
-              bottom: -60,
-              right: -60,
-              child: Container(
-                width: 220,
-                height: 220,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: _accentO.withAlpha(20),
-                ),
-              ),
-            ),
-
-            // Main menu content
-            Center(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 36),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    // Animated Logo
-                    ScaleTransition(
-                      scale: _headerScale,
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(
-                            'O',
-                            style: TextStyle(
-                              fontSize: 54,
-                              fontWeight: FontWeight.w900,
-                              color: _accentO,
-                              shadows: [
-                                Shadow(
-                                  color: _accentO.withAlpha(150),
-                                  blurRadius: 20,
-                                ),
-                              ],
-                            ),
-                          ),
-                          Text(
-                            'X',
-                            style: TextStyle(
-                              fontSize: 54,
-                              fontWeight: FontWeight.w900,
-                              color: _accentX,
-                              shadows: [
-                                Shadow(
-                                  color: _accentX.withAlpha(150),
-                                  blurRadius: 20,
-                                ),
-                              ],
-                            ),
-                          ),
-                          Text(
-                            'O',
-                            style: TextStyle(
-                              fontSize: 54,
-                              fontWeight: FontWeight.w900,
-                              color: _accentO,
-                              shadows: [
-                                Shadow(
-                                  color: _accentO.withAlpha(150),
-                                  blurRadius: 20,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
+    return ListenableBuilder(
+      listenable: OxoThemeController.instance,
+      builder: (context, _) {
+        final p = _p;
+        return Scaffold(
+          backgroundColor: p.bgColor,
+          body: SafeArea(
+            child: Stack(
+              children: [
+                // Background ambient glow circles
+                Positioned(
+                  top: -60,
+                  left: -60,
+                  child: Container(
+                    width: 200,
+                    height: 200,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: p.accentX.withAlpha(p.isDark ? 20 : 16),
                     ),
-                    const SizedBox(height: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withAlpha(12),
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: Colors.white12),
-                      ),
-                      child: const Text(
-                        'TIC TAC TOE',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 3,
-                          color: Colors.white60,
+                  ),
+                ),
+                Positioned(
+                  bottom: -60,
+                  right: -60,
+                  child: Container(
+                    width: 220,
+                    height: 220,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: p.accentO.withAlpha(p.isDark ? 20 : 16),
+                    ),
+                  ),
+                ),
+
+                // Main menu content
+                Center(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 36),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        // Animated Logo
+                        ScaleTransition(
+                          scale: _headerScale,
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(
+                                'O',
+                                style: TextStyle(
+                                  fontSize: 54,
+                                  fontWeight: FontWeight.w900,
+                                  color: p.accentO,
+                                  shadows: [
+                                    Shadow(
+                                      color: p.accentO.withAlpha(p.isDark ? 150 : 75),
+                                      blurRadius: 20,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Text(
+                                'X',
+                                style: TextStyle(
+                                  fontSize: 54,
+                                  fontWeight: FontWeight.w900,
+                                  color: p.accentX,
+                                  shadows: [
+                                    Shadow(
+                                      color: p.accentX.withAlpha(p.isDark ? 150 : 75),
+                                      blurRadius: 20,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Text(
+                                'O',
+                                style: TextStyle(
+                                  fontSize: 54,
+                                  fontWeight: FontWeight.w900,
+                                  color: p.accentO,
+                                  shadows: [
+                                    Shadow(
+                                      color: p.accentO.withAlpha(p.isDark ? 150 : 75),
+                                      blurRadius: 20,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                    ),
-                    const SizedBox(height: 50),
-
-                    const Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        'SELECT GAME MODE',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 2,
-                          color: Colors.white38,
+                        const SizedBox(height: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: p.badgeBg,
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(color: p.badgeBorder),
+                          ),
+                          child: Text(
+                            'TIC TAC TOE',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 3,
+                              color: p.textSecondary,
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
+                        const SizedBox(height: 50),
 
-                    // Option 1: VS Bot
-                    _buildModeCard(
-                      title: 'VS Bot',
-                      subtitle: 'Challenge smart AI (${_selectedDifficulty.label} • ${_playerSymbol == 'X' ? 'Play 1st' : 'Play 2nd'})',
-                      icon: Icons.smart_toy_rounded,
-                      gradientColors: [_accentO, const Color(0xFFFF8E53)],
-                      badgeText: '${_selectedDifficulty.label} • $_playerSymbol',
-                      badgeColor: _accentO,
-                      onTap: _showBotDifficultyDialog,
-                    ),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            'SELECT GAME MODE',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 2,
+                              color: p.textSubtle,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
 
-                    const SizedBox(height: 20),
+                        // Option 1: VS Bot
+                        _buildModeCard(
+                          title: 'VS Bot',
+                          subtitle: 'Challenge smart AI (${_selectedDifficulty.label} • ${_playerSymbol == 'X' ? 'Play 1st' : 'Play 2nd'})',
+                          icon: Icons.smart_toy_rounded,
+                          gradientColors: [p.accentO, const Color(0xFFFF8E53)],
+                          badgeText: '${_selectedDifficulty.label} • $_playerSymbol',
+                          badgeColor: p.accentO,
+                          onTap: _showBotDifficultyDialog,
+                        ),
 
-                    // Option 3: Online PvP (Pair-up Room Key)
-                    _buildModeCard(
-                      title: 'Online PvP',
-                      subtitle: 'Pair up remotely with a 6-character room key or invite link',
-                      icon: Icons.wifi_tethering_rounded,
-                      gradientColors: [_accentOnline, const Color(0xFF00E676)],
-                      badgeText: 'Room Key • P2P',
-                      badgeColor: _accentOnline,
-                      onTap: _showOnlinePvPDialog,
+                        const SizedBox(height: 20),
+
+                        // Option 2: Online PvP (Pair-up Room Key)
+                        _buildModeCard(
+                          title: 'Online PvP',
+                          subtitle: 'Pair up remotely with a 6-character room key or invite link',
+                          icon: Icons.wifi_tethering_rounded,
+                          gradientColors: [p.accentOnline, p.accentUltimate],
+                          badgeText: 'Room Key • P2P',
+                          badgeColor: p.accentOnline,
+                          onTap: _showOnlinePvPDialog,
+                        ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
-              ),
+
+                // Top-right theme toggle button
+                const Positioned(
+                  top: 14,
+                  right: 20,
+                  child: ThemeToggleButton(),
+                ),
+              ],
             ),
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 
@@ -1277,14 +1290,17 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
     Color? badgeColor,
     required VoidCallback onTap,
   }) {
+    final p = _p;
     return Container(
       decoration: BoxDecoration(
-        color: _surfaceColor,
+        color: p.surfaceColor,
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: _lineColor, width: 1.5),
+        border: Border.all(color: p.lineColor, width: 1.5),
         boxShadow: [
           BoxShadow(
-            color: gradientColors[0].withAlpha(35),
+            color: p.isDark
+                ? gradientColors[0].withAlpha(35)
+                : p.shadowColor,
             blurRadius: 16,
             offset: const Offset(0, 8),
           ),
@@ -1314,7 +1330,7 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
                     borderRadius: BorderRadius.circular(18),
                     boxShadow: [
                       BoxShadow(
-                        color: gradientColors[0].withAlpha(80),
+                        color: gradientColors[0].withAlpha(70),
                         blurRadius: 10,
                         offset: const Offset(0, 4),
                       ),
@@ -1329,23 +1345,24 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          Expanded(
-                            child: Text(
-                              title,
-                              style: const TextStyle(
-                                fontSize: 19,
-                                fontWeight: FontWeight.bold,
-                                color: Colors.white,
-                                letterSpacing: 0.3,
-                              ),
+                          Text(
+                            title,
+                            style: TextStyle(
+                              fontSize: 19,
+                              fontWeight: FontWeight.bold,
+                              color: p.textPrimary,
+                              letterSpacing: 0.3,
                             ),
                           ),
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
                             decoration: BoxDecoration(
-                              color: (badgeColor ?? gradientColors[0]).withAlpha(30),
+                              color: (badgeColor ?? gradientColors[0]).withAlpha(24),
                               borderRadius: BorderRadius.circular(12),
                               border: Border.all(
                                 color: (badgeColor ?? gradientColors[0]).withAlpha(100),
@@ -1366,9 +1383,9 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
                       const SizedBox(height: 4),
                       Text(
                         subtitle,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 13,
-                          color: Colors.white54,
+                          color: p.textMuted,
                         ),
                       ),
                     ],
@@ -1376,9 +1393,9 @@ class _MenuScreenState extends State<MenuScreen> with TickerProviderStateMixin {
                 ),
                 const SizedBox(width: 10),
 
-                const Icon(
+                Icon(
                   Icons.arrow_forward_ios_rounded,
-                  color: Colors.white24,
+                  color: p.hintText,
                   size: 18,
                 ),
               ],

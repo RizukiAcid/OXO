@@ -1,0 +1,1 @@
+void syncDomTheme(bool isDark) {}
