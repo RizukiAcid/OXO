@@ -24,7 +24,10 @@ void main() {
             child: SizedBox(
               width: 360,
               height: height,
-              child: const GameScreen(gameMode: GameMode.localMultiplayer),
+              child: const GameScreen(
+                gameMode: GameMode.vsBot,
+                playerSymbol: 'X',
+              ),
             ),
           ),
         ),
@@ -40,7 +43,8 @@ void main() {
               width: 360,
               height: height,
               child: const UltimateGameScreen(
-                gameMode: GameMode.ultimateLocalMultiplayer,
+                gameMode: GameMode.ultimateVsBot,
+                playerSymbol: 'X',
               ),
             ),
           ),
